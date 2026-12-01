@@ -8,10 +8,9 @@
   </vars>
 
   <macro name="decorative_rect"
-    padding="8" color="background"
-    border="2" border_color="outline" round="8" />
+    padding="8" color="background" round="20" />
 
-  <macro name="button_style" padding="8" border="2" round="8" align_items="center" justify_content="center" />
+  <macro name="button_style" padding="8" border="0" round="16" hover_color="background_variant(rgb-add-0.12)" align_items="center" justify_content="center" />
 
   <template name="Device">
     <rectangle macro="decorative_rect" padding_top="4" padding_bottom="4" align_items="center" gap="8">
@@ -88,7 +87,7 @@
   </template>
 
   <template name="VerticalSeparator">
-    <rectangle width="2" height="100%" color="outline" />
+    <rectangle width="1" height="100%" color="outline" />
   </template>
 
   <elements>

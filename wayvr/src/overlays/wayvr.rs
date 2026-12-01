@@ -470,8 +470,8 @@ impl WvrWindowBackend {
                 WguiColorName::OnBackground.to_wgui_color(),
             ),
             (
-                WguiColorName::Tertiary.to_wgui_color(),
-                WguiColorName::Tertiary.to_wgui_color(),
+                WguiColorName::Primary.to_wgui_color(),
+                WguiColorName::Primary.to_wgui_color(),
             ),
         ];
 

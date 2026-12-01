@@ -1,5 +1,5 @@
 <layout version="2">
-  <macro name="window_button" min_width="40" min_height="40" padding="4" align_items="center" />
+  <macro name="window_button" min_width="40" min_height="40" padding="4" align_items="center" border="0" round="100%" />
   <macro name="window_button_icon" width="32" height="32" />
 
   <elements>
@@ -7,8 +7,8 @@
       <rectangle
         id="rect"
         flex_grow="1" height="48"
-        padding="8" border="2"
-        round="8"
+        padding="4" padding_left="16" padding_right="4" border="2"
+        round="24"
         align_items="center"
         justify_content="space_between"
         color="background"
@@ -16,13 +16,13 @@
       >
         <label id="title" text="~title" margin_left="8" color="on_background" size="22" weight="bold" />
         <div gap="4">
-          <Button macro="window_button" _release="::EditToggle">
+          <Button macro="window_button" _release="::EditToggle"
+            hover_color="background_variant(rgb-add-0.12)">
             <sprite macro="window_button_icon" src="@/watch/edit.svg" />
           </Button>
 
           <Button macro="window_button" _release="::DecorCloseWindow"
-            color="danger" border_color="danger(rgb-mult-0.5)" 
-            hover_color="danger(rgb-add-0.2)" hover_border_color="danger">
+            color="danger" hover_color="danger(rgb-add-0.12)">
             <sprite macro="window_button_icon" src="@/edit/close.svg" />
           </Button>
         </div>

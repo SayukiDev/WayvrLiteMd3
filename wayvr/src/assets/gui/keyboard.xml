@@ -1,12 +1,12 @@
 <layout version="2">
   <macro name="keycap_rect"
     margin="2" width="100%" overflow="hidden" box_sizing="border_box"
-    border_color="outline" border="2" round="6" color="background_variant" color2="background" gradient="vertical"
+    border_color="background_variant(transparent)" border="2" round="10" color="background_variant"
     align_items="center" justify_content="center" />
 
   <macro name="tray_rect"
     margin="2" width="100%" overflow="hidden" box_sizing="border_box"
-    border_color="outline" border="2" round="6" color="background" color2="background_variant" gradient="vertical"
+    border_color="background(transparent)" border="2" round="10" color="background"
     align_items="center" justify_content="center" />
 
   <macro name="keycap_div"
@@ -18,7 +18,7 @@
   </vars>
 
   <template name="VerticalSeparator">
-    <rectangle width="2" height="100%" color="primary" />
+    <rectangle width="1" height="100%" color="outline" />
   </template>
 
   <!-- The keyboard is build from the xkb keymap. This file is for customizing the keycaps. -->
@@ -94,10 +94,10 @@
     </div>
   </template>
 
-  <macro name="button_style" border="2" round="6"
+  <macro name="button_style" border="0" round="16" hover_color="background_variant(rgb-add-0.12)"
     align_items="center" justify_content="center" padding="6" width="60" height="60" overflow="visible" />
 
-  <macro name="bg_rect" width="100%" color="background_contrast" round="10" border="2" border_color="primary" />
+  <macro name="bg_rect" width="100%" color="background" round="24" />
 
   <blueprint name="menu_app">
     <context_menu >

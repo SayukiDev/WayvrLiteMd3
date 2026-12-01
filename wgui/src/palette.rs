@@ -22,7 +22,7 @@ impl WguiColorPalette {
 		}
 
 		log::warn!("No color palette with name '{palette_name}', using default colors.");
-		DEFAULT.clone()
+		MATERIAL.clone()
 	}
 
 	pub const fn from_inner(colors: [drawing::Color; WguiColorName::COUNT]) -> Self {
@@ -85,7 +85,9 @@ const fn hex(hex: &str) -> drawing::Color {
 }
 
 pub static PALETTES: &[(&str, &WguiColorPalette)] = &[
-	("Default", DEFAULT),
+	("Default", MATERIAL),
+	("Material Light", MATERIAL_LIGHT),
+	("Classic", CLASSIC),
 	("Ayu Dusk", AYU),
 	("Catppuccin", CATPPUCCIN),
 	("Cyberpunk", CYBERPUNK),
@@ -116,7 +118,60 @@ pub static PALETTES: &[(&str, &WguiColorPalette)] = &[
 	("Tokyo Day", TOKYO_DAY),
 ];
 
-static DEFAULT: &WguiColorPalette = &WguiColorPalette {
+// Material Design 3 baseline scheme (dark).
+// Background roles map to MD3 surface containers:
+// Background = surface container, BackgroundVariant = surface container highest,
+// BackgroundContrast = surface container lowest, Outline = outline variant.
+static MATERIAL: &WguiColorPalette = &WguiColorPalette {
+	colors: [
+		hex("#d0bcff"), // Primary
+		hex("#381e72"), // OnPrimary
+		hex("#ccc2dc"), // Secondary
+		hex("#332d41"), // OnSecondary
+		hex("#efb8c8"), // Tertiary
+		hex("#492532"), // OnTertiary
+		hex("#a8dab5"), // Success
+		hex("#0f3822"), // OnSuccess
+		hex("#f2b8b5"), // Danger
+		hex("#601410"), // OnDanger
+		hex("#211f26"), // Background
+		hex("#e6e0e9"), // OnBackground
+		hex("#36343b"), // BackgroundVariant
+		hex("#cac4d0"), // OnBackgroundVariant
+		hex("#0f0d13"), // BackgroundContrast
+		hex("#e6e0e9"), // OnBackgroundContrast
+		hex("#49454f"), // Outline
+		hex("#000000"), // Shadow
+		hex("#ffffff"), // Highlight
+	],
+};
+
+// Material Design 3 baseline scheme (light).
+static MATERIAL_LIGHT: &WguiColorPalette = &WguiColorPalette {
+	colors: [
+		hex("#6750a4"), // Primary
+		hex("#ffffff"), // OnPrimary
+		hex("#625b71"), // Secondary
+		hex("#ffffff"), // OnSecondary
+		hex("#7d5260"), // Tertiary
+		hex("#ffffff"), // OnTertiary
+		hex("#386a20"), // Success
+		hex("#ffffff"), // OnSuccess
+		hex("#b3261e"), // Danger
+		hex("#ffffff"), // OnDanger
+		hex("#f3edf7"), // Background
+		hex("#1d1b20"), // OnBackground
+		hex("#e6e0e9"), // BackgroundVariant
+		hex("#49454f"), // OnBackgroundVariant
+		hex("#ffffff"), // BackgroundContrast
+		hex("#1d1b20"), // OnBackgroundContrast
+		hex("#cac4d0"), // Outline
+		hex("#000000"), // Shadow
+		hex("#ffffff"), // Highlight
+	],
+};
+
+static CLASSIC: &WguiColorPalette = &WguiColorPalette {
 	colors: [
 		hex("#21adff"), // Primary
 		hex("#eaf7ff"), // OnPrimary

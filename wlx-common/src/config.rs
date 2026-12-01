@@ -299,7 +299,7 @@ pub struct GeneralConfig {
 	#[serde(alias = "ui_round_multiplier", alias = "round_multiplier" /* old name */)]
 	pub ui_round_multiplier: f32,
 
-	#[serde(default = "def_point3")]
+	#[serde(default)]
 	pub ui_gradient_intensity: f32,
 
 	pub default_keymap: Option<String>,
