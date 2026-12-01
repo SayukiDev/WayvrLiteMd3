@@ -6,14 +6,13 @@ use strum::EnumCount;
 use wgui::{
 	assets::{AssetPathRef, AssetProvider},
 	components::{ComponentTrait, button::ComponentButton},
-	event::{CallbackDataCommon, StyleSetRequest},
+	event::CallbackDataCommon,
 	font_config::WguiFontConfig,
 	globals::WguiGlobals,
 	i18n::Translation,
-	layout::{Layout, LayoutParams, LayoutTask, LayoutUpdateParams, LayoutUpdateResult, WidgetID},
+	layout::{Layout, LayoutParams, LayoutUpdateParams, LayoutUpdateResult, WidgetID},
 	parser::{Fetchable, ParseDocumentParams, ParserState},
 	renderer_vk::text::custom_glyph::CustomGlyphData,
-	taffy::{self},
 	task::Tasks,
 	theme::WguiTheme,
 	widget::{label::WidgetLabel, rectangle::WidgetRectangle, sprite::WidgetSprite},
@@ -23,9 +22,8 @@ use wgui::{
 	},
 };
 use wlx_common::{
-	async_executor::AsyncExecutor,
 	audio,
-	dash_interface::{BoxDashInterface, ConfigChangeKind, DashBackendTask, DashPlayspaceTask},
+	dash_interface::{BoxDashInterface, DashBackendTask},
 	locale::WayVRLangProvider,
 	palette::load_palette,
 	timestep::{self, Timestep},
@@ -33,10 +31,7 @@ use wlx_common::{
 
 use crate::{
 	assets,
-	tab::{
-		Tab, TabType, apps::TabApps, donate::TabDonate, games::TabGames, home::TabHome, monado::TabMonado,
-		settings::TabSettings, welcome::TabWelcome,
-	},
+	tab::{Tab, TabType, apps::TabApps, settings::TabSettings},
 	util::{
 		is_exec_installed,
 		popup_manager::{MountPopupOnceParams, PopupHolder, PopupManager, PopupManagerParams},
@@ -59,9 +54,6 @@ pub struct Frontend<T> {
 	pub globals: WguiGlobals,
 
 	pub interface: BoxDashInterface<T>,
-
-	// single-threaded async runtime executor
-	pub executor: AsyncExecutor,
 
 	state: ParserState,
 
@@ -99,11 +91,8 @@ pub struct FrontendUpdateResult {
 pub struct InitParams<'a, T> {
 	pub interface: BoxDashInterface<T>,
 	pub lang_provider: &'a WayVRLangProvider,
-	pub show_welcome: bool,
-	pub has_monado: bool,
 	pub theme: Rc<WguiTheme>,
 	pub color_palette: &'a str,
-	pub executor: AsyncExecutor,
 }
 
 #[derive(Clone)]
@@ -123,14 +112,11 @@ pub enum FrontendTask {
 	ShowAudioSettings,
 	ShowPowerSettings(WidgetID /* source widget */),
 	UpdateAudioSettingsView,
-	RecenterPlayspace,
-	ResetSpaceDrag,
 	PushToast(Translation),
 	PlaySound(SoundType),
 	OpenURL(Rc<str>),
 	RunCommand(String /* program */, Vec<String> /* args */),
 	HideDashboard,
-	MarkTutorialGraduated,
 	BackendTask(DashBackendTask),
 }
 
@@ -175,12 +161,7 @@ impl<T: 'static> Frontend<T> {
 
 		let tasks = FrontendTasks::new();
 
-		let init_tab = if params.show_welcome {
-			TabType::Welcome
-		} else {
-			TabType::Home
-		};
-		tasks.push(FrontendTask::SetTab(init_tab));
+		tasks.push(FrontendTask::SetTab(TabType::Apps));
 
 		let id_label_time = state.get_widget_id("label_time")?;
 		let id_rect_content = state.get_widget_id("rect_content")?;
@@ -210,7 +191,6 @@ impl<T: 'static> Frontend<T> {
 			window_audio_settings: WguiWindow::default(),
 			context_menu_power: Default::default(),
 			view_audio_settings: None,
-			executor: params.executor,
 			sounds_to_play: Vec::new(),
 			popup_dialog_box: Default::default(),
 		};
@@ -335,7 +315,6 @@ impl<T: 'static> Frontend<T> {
 		let mut config_change_kind = None;
 		self.popup_dialog_box.update(&mut ViewUpdateParams {
 			layout: &mut self.layout,
-			executor: &self.executor,
 			general_config: self.interface.general_config(params.data),
 			config_change_kind: &mut config_change_kind,
 		})?;
@@ -438,14 +417,11 @@ impl<T: 'static> Frontend<T> {
 			FrontendTask::ShowAudioSettings => self.action_show_audio_settings()?,
 			FrontendTask::ShowPowerSettings(pos) => self.action_show_power_settings(pos)?,
 			FrontendTask::UpdateAudioSettingsView => self.action_update_audio_settings()?,
-			FrontendTask::RecenterPlayspace => self.action_recenter_playspace(params.data)?,
-			FrontendTask::ResetSpaceDrag => self.action_reset_space_drag(params.data)?,
 			FrontendTask::PushToast(content) => self.toast_manager.push(content),
 			FrontendTask::PlaySound(sound_type) => self.queue_play_sound(sound_type),
 			FrontendTask::HideDashboard => self.action_hide_dashboard(params.data),
 			FrontendTask::OpenURL(url) => self.action_open_url(url),
 			FrontendTask::RunCommand(program, args) => self.action_run_command(program, args),
-			FrontendTask::MarkTutorialGraduated => self.action_tutorial_graduated(params.data),
 			FrontendTask::BackendTask(task) => self.interface.backend_task(params.data, task)?,
 		};
 		Ok(())
@@ -484,32 +460,16 @@ impl<T: 'static> Frontend<T> {
 		let widget_content = self.state.fetch_widget(&self.layout.state, "content")?;
 		self.layout.remove_children(widget_content.id);
 
-		let padding = tab_type.get_preferred_padding();
-		self.layout.tasks.push(LayoutTask::SetWidgetStyle(
-			widget_content.id,
-			StyleSetRequest::Padding(taffy::Rect::length(padding)),
-		));
-
 		let (tab_translation, icon_path) = match tab_type {
-			TabType::Welcome => ("GETTING_STARTED", "dashboard/welcome.svg"),
-			TabType::Home => ("HOME_SCREEN", "dashboard/home.svg"),
 			TabType::Apps => ("APPLICATIONS", "dashboard/apps.svg"),
-			TabType::Games => ("GAMES", "dashboard/games.svg"),
-			TabType::Monado => ("MONADO_RUNTIME", "dashboard/monado.svg"),
 			TabType::Settings => ("SETTINGS", "dashboard/settings.svg"),
-			TabType::Donate => ("DONATE.SUPPORT_US", "dashboard/opencollective.svg"),
 		};
 
 		self.set_tab_title(tab_translation, icon_path)?;
 
 		let tab: Box<dyn Tab<T>> = match tab_type {
-			TabType::Welcome => Box::new(TabWelcome::new(self, widget_content.id, data)?),
-			TabType::Home => Box::new(TabHome::new(self, widget_content.id, data)?),
 			TabType::Apps => Box::new(TabApps::new(self, widget_content.id, data)?),
-			TabType::Games => Box::new(TabGames::new(self, widget_content.id)?),
-			TabType::Monado => Box::new(TabMonado::new(self, widget_content.id)?),
 			TabType::Settings => Box::new(TabSettings::new(self, widget_content.id, data)?),
-			TabType::Donate => Box::new(TabDonate::new(self, widget_content.id, data)?),
 		};
 
 		self.current_tab = Some(tab);
@@ -537,25 +497,10 @@ impl<T: 'static> Frontend<T> {
 		// SIDE BUTTONS
 		// ################################
 
-		// "Home" side button
-		let btn = self.state.fetch_component_as::<ComponentButton>("btn_side_home")?;
-		self.tasks.handle_button(&btn, FrontendTask::SetTab(TabType::Home));
-		self.side_buttons.push((TabType::Home, btn));
-
 		// "Apps" side button
 		let btn = self.state.fetch_component_as::<ComponentButton>("btn_side_apps")?;
 		self.tasks.handle_button(&btn, FrontendTask::SetTab(TabType::Apps));
 		self.side_buttons.push((TabType::Apps, btn));
-
-		// "Games" side button
-		let btn = self.state.fetch_component_as::<ComponentButton>("btn_side_games")?;
-		self.tasks.handle_button(&btn, FrontendTask::SetTab(TabType::Games));
-		self.side_buttons.push((TabType::Games, btn));
-
-		// "Monado side button"
-		let btn = self.state.fetch_component_as::<ComponentButton>("btn_side_monado")?;
-		self.tasks.handle_button(&btn, FrontendTask::SetTab(TabType::Monado));
-		self.side_buttons.push((TabType::Monado, btn));
 
 		// "Settings" side button
 		let btn = self.state.fetch_component_as::<ComponentButton>("btn_side_settings")?;
@@ -576,18 +521,6 @@ impl<T: 'static> Frontend<T> {
 		self
 			.tasks
 			.handle_button(&btn_power, FrontendTask::ShowPowerSettings(btn_power.base().get_id()));
-
-		// "Recenter playspace" bottom bar button
-		self.tasks.handle_button(
-			&self.state.fetch_component_as::<ComponentButton>("btn_recenter")?,
-			FrontendTask::RecenterPlayspace,
-		);
-		self.tasks.handle_button(
-			&self
-				.state
-				.fetch_component_as::<ComponentButton>("btn_reset_space_drag")?,
-			FrontendTask::ResetSpaceDrag,
-		);
 
 		Ok(())
 	}
@@ -644,24 +577,8 @@ impl<T: 'static> Frontend<T> {
 		Ok(())
 	}
 
-	fn action_recenter_playspace(&mut self, data: &mut T) -> anyhow::Result<()> {
-		self.interface.playspace_task(data, DashPlayspaceTask::Recenter)?;
-		Ok(())
-	}
-
-	fn action_reset_space_drag(&mut self, data: &mut T) -> anyhow::Result<()> {
-		self.interface.playspace_task(data, DashPlayspaceTask::Reset)?;
-		Ok(())
-	}
-
 	fn action_hide_dashboard(&mut self, data: &mut T) {
 		self.interface.toggle_dashboard(data);
-	}
-
-	fn action_tutorial_graduated(&mut self, data: &mut T) {
-		let config = self.interface.general_config(data);
-		config.tutorial_graduated = true;
-		self.interface.config_changed(data, ConfigChangeKind::Other);
 	}
 
 	fn action_open_url(&mut self, url: Rc<str>) {

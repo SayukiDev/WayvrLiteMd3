@@ -84,10 +84,9 @@ pub fn new_mirror(name: Arc<str>, app: &mut AppState) -> anyhow::Result<OverlayW
         _: Vec2,
         _: Vec2,
         capture: Box<dyn WlxCapture<WlxCaptureIn, WlxCaptureOut>>,
-        app: &mut AppState,
+        _app: &mut AppState,
     ) -> Box<dyn OverlayBackend> {
-        let renderer =
-            ScreenBackend::new_raw(name, app.feats.xr_backend, CaptureType::PipeWire, capture);
+        let renderer = ScreenBackend::new_raw(name, CaptureType::PipeWire, capture);
 
         let backend = MirrorBackend(renderer);
 

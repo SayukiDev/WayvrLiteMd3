@@ -22,7 +22,7 @@ use wlx_capture::{
     DrmFormat, DrmFourcc, DrmModifier, WlxCapture,
     frame::{self as wlx_frame, DmaExporter, FrameFormat, MouseMeta, WlxFrame},
 };
-use wlx_common::{config::GeneralConfig, overlays::StereoMode};
+use wlx_common::config::GeneralConfig;
 
 use crate::{
     graphics::dmabuf::{ExportedDmabufImage, WGfxDmabuf, export_dmabuf_image, fourcc_to_vk},
@@ -64,7 +64,7 @@ impl CursorSurface {
     }
 }
 
-/// A render pipeline that supports mouse + stereo
+/// A render pipeline that supports mouse
 pub struct ScreenPipeline {
     mouse: BufPass,
     mouse_pipeline: Arc<WGfxPipeline<Vert2Uv>>,
@@ -74,8 +74,6 @@ pub struct ScreenPipeline {
     extentf: [f32; 2],
     offsetf: [f32; 2],
     transform: wlx_frame::Transform,
-    stereo: StereoMode,
-    stereo_adjust_mouse: bool,
     source_uv: [f32; 4],
     fallback_image: Arc<ImageView>,
 }
@@ -84,17 +82,15 @@ impl ScreenPipeline {
     pub fn new(
         meta: &FrameMeta,
         app: &mut AppState,
-        stereo: StereoMode,
         offsetf: [f32; 2],
         transform: wlx_frame::Transform,
     ) -> anyhow::Result<Self> {
-        Self::new_with_shader(meta, app, stereo, offsetf, transform, "frag_screen")
+        Self::new_with_shader(meta, app, offsetf, transform, "frag_screen")
     }
 
     pub fn new_wayland(
         meta: &FrameMeta,
         app: &mut AppState,
-        stereo: StereoMode,
         offsetf: [f32; 2],
         transform: wlx_frame::Transform,
         has_alpha: bool,
@@ -102,7 +98,6 @@ impl ScreenPipeline {
         Self::new_with_shader(
             meta,
             app,
-            stereo,
             offsetf,
             transform,
             if has_alpha {
@@ -116,7 +111,6 @@ impl ScreenPipeline {
     fn new_with_shader(
         meta: &FrameMeta,
         app: &mut AppState,
-        stereo: StereoMode,
         offsetf: [f32; 2],
         transform: wlx_frame::Transform,
         fragment_shader: &str,
@@ -154,7 +148,7 @@ impl ScreenPipeline {
         )?;
         let (mouse, default_cursor_image) =
             Self::create_mouse_pass(app, mouse_pipeline.clone(), extentf, offsetf)?;
-        let mut me = Self {
+        Ok(Self {
             pass: smallvec![Self::create_pass(
                 app,
                 pipeline.clone(),
@@ -169,26 +163,9 @@ impl ScreenPipeline {
             extentf,
             offsetf,
             transform,
-            stereo,
-            stereo_adjust_mouse: false,
             source_uv: [0.0, 0.0, 1.0, 1.0],
             fallback_image,
-        };
-        me.ensure_stereo(stereo);
-        Ok(me)
-    }
-
-    pub fn ensure_stereo(&mut self, stereo: StereoMode) {
-        if self.stereo == stereo {
-            return;
-        }
-
-        self.stereo = stereo;
-        self.pass.clear(); // ensure_depth will repopulate
-    }
-
-    pub const fn set_stereo_adjust_mouse(&mut self, adjust: bool) {
-        self.stereo_adjust_mouse = adjust;
+        })
     }
 
     /// Select normalized rect from backing image
@@ -219,8 +196,8 @@ impl ScreenPipeline {
             self.pass.pop();
         }
 
-        for (eye, current) in self.pass.iter_mut().enumerate() {
-            let mut verts = stereo_mode_to_verts(self.stereo, eye, self.transform);
+        for current in &mut self.pass {
+            let mut verts = quad_verts(self.transform);
             let [u0, v0, u1, v1] = self.source_uv;
             for vert in &mut verts {
                 vert.in_uv[0] = u0 + vert.in_uv[0] * (u1 - u0);
@@ -387,22 +364,12 @@ impl ScreenPipeline {
                 )
             };
 
-        let (x_scale, y_scale) = if self.stereo_adjust_mouse {
-            match self.stereo {
-                StereoMode::LeftRight | StereoMode::RightLeft => (2.0, 1.0),
-                StereoMode::TopBottom | StereoMode::BottomTop => (1.0, 2.0),
-                _ => (1.0, 1.0),
-            }
-        } else {
-            (1.0, 1.0)
-        };
-
         upload_quad_vertices_uv(
             &self.mouse.buf_vert,
             self.extentf[0],
             self.extentf[1],
-            mouse.x.mul_add(self.extentf[0] * x_scale, -hotspot_x),
-            mouse.y.mul_add(self.extentf[1] * y_scale, -hotspot_y),
+            mouse.x.mul_add(self.extentf[0], -hotspot_x),
+            mouse.y.mul_add(self.extentf[1], -hotspot_y),
             width,
             height,
             source_uv,
@@ -439,72 +406,25 @@ fn transform_uv(uv: [f32; 2], transform: wlx_frame::Transform) -> [f32; 2] {
     }
 }
 
-fn stereo_mode_to_verts(
-    stereo: StereoMode,
-    array_index: usize,
-    transform: wlx_frame::Transform,
-) -> [Vert2Uv; 4] {
-    let eye = match stereo {
-        StereoMode::RightLeft | StereoMode::BottomTop => (1 - array_index) as f32,
-        _ => array_index as f32,
-    };
-
-    let mut verts = match stereo {
-        StereoMode::None => [
-            Vert2Uv {
-                in_pos: [0., 0.],
-                in_uv: [0., 0.],
-            },
-            Vert2Uv {
-                in_pos: [1., 0.],
-                in_uv: [1., 0.],
-            },
-            Vert2Uv {
-                in_pos: [0., 1.],
-                in_uv: [0., 1.],
-            },
-            Vert2Uv {
-                in_pos: [1., 1.],
-                in_uv: [1., 1.],
-            },
-        ],
-        StereoMode::LeftRight | StereoMode::RightLeft => [
-            Vert2Uv {
-                in_pos: [0., 0.],
-                in_uv: [eye * 0.5, 0.],
-            },
-            Vert2Uv {
-                in_pos: [1., 0.],
-                in_uv: [0.5 + eye * 0.5, 0.],
-            },
-            Vert2Uv {
-                in_pos: [0., 1.],
-                in_uv: [eye * 0.5, 1.],
-            },
-            Vert2Uv {
-                in_pos: [1., 1.],
-                in_uv: [0.5 + eye * 0.5, 1.],
-            },
-        ],
-        StereoMode::TopBottom | StereoMode::BottomTop => [
-            Vert2Uv {
-                in_pos: [0., 0.],
-                in_uv: [0., eye * 0.5],
-            },
-            Vert2Uv {
-                in_pos: [1., 0.],
-                in_uv: [1., eye * 0.5],
-            },
-            Vert2Uv {
-                in_pos: [0., 1.],
-                in_uv: [0., 0.5 + eye * 0.5],
-            },
-            Vert2Uv {
-                in_pos: [1., 1.],
-                in_uv: [1., 0.5 + eye * 0.5],
-            },
-        ],
-    };
+fn quad_verts(transform: wlx_frame::Transform) -> [Vert2Uv; 4] {
+    let mut verts = [
+        Vert2Uv {
+            in_pos: [0., 0.],
+            in_uv: [0., 0.],
+        },
+        Vert2Uv {
+            in_pos: [1., 0.],
+            in_uv: [1., 0.],
+        },
+        Vert2Uv {
+            in_pos: [0., 1.],
+            in_uv: [0., 1.],
+        },
+        Vert2Uv {
+            in_pos: [1., 1.],
+            in_uv: [1., 1.],
+        },
+    ];
 
     for vert in &mut verts {
         vert.in_uv = transform_uv(vert.in_uv, transform);
@@ -650,13 +570,12 @@ pub(super) struct WlxCaptureOut {
 }
 
 impl WlxCaptureOut {
-    pub(super) fn get_frame_meta(&self, config: &GeneralConfig, stereo: StereoMode) -> FrameMeta {
+    pub(super) fn get_frame_meta(&self, config: &GeneralConfig) -> FrameMeta {
         FrameMeta {
             clear: WGfxClearMode::DontCare,
             extent: extent_from_format(self.format, config),
             transform: Affine3A::IDENTITY,
             format: self.image.format(),
-            stereo,
         }
     }
 }

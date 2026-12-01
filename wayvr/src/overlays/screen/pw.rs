@@ -74,12 +74,11 @@ impl ScreenCastBackend {
             logical_pos: Vec2,
             logical_size: Vec2,
             capture: Box<dyn WlxCapture<WlxCaptureIn, WlxCaptureOut>>,
-            app: &mut AppState,
+            _app: &mut AppState,
         ) -> Box<dyn OverlayBackend> {
             use wlx_capture::frame::Transform;
 
-            let mut backend =
-                ScreenBackend::new_raw(name, app.feats.xr_backend, CaptureType::PipeWire, capture);
+            let mut backend = ScreenBackend::new_raw(name, CaptureType::PipeWire, capture);
 
             backend.logical_pos = logical_pos;
             backend.logical_size = logical_size;
@@ -123,12 +122,11 @@ impl ScreenCastBackend {
             logical_pos: Vec2,
             logical_size: Vec2,
             capture: Box<dyn WlxCapture<WlxCaptureIn, WlxCaptureOut>>,
-            app: &mut AppState,
+            _app: &mut AppState,
         ) -> Box<dyn OverlayBackend> {
             use wlx_capture::frame::Transform;
 
-            let mut backend =
-                ScreenBackend::new_raw(name, app.feats.xr_backend, CaptureType::PipeWire, capture);
+            let mut backend = ScreenBackend::new_raw(name, CaptureType::PipeWire, capture);
 
             backend.logical_pos = logical_pos;
             backend.logical_size = logical_size;

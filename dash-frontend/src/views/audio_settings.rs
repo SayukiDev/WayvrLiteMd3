@@ -171,8 +171,7 @@ fn does_string_mention_hmd_sink(input: &str) -> bool {
 	lwr.contains("oculus") || // Oculus
 	lwr.contains("rift") || // Also Oculus
 	lwr.contains("beyond") ||  // Bigscreen Beyond
-	lwr.contains("pimax") || // Pimax
-	lwr.contains("wivrn") // WiVRn
+	lwr.contains("pimax") // Pimax
 }
 
 fn does_string_mention_hmd_source(input: &str) -> bool {
@@ -181,28 +180,19 @@ fn does_string_mention_hmd_source(input: &str) -> bool {
 	lwr.contains("valve") || // Valve hardware
 	lwr.contains("oculus") || // Oculus
 	lwr.contains("beyond")  || // Bigscreen Beyond
-	lwr.contains("pimax") || // Pimax
-	lwr.contains("wivrn") // WiVRn
+	lwr.contains("pimax") // Pimax
 }
 
 fn is_card_mentioning_hmd(card: &pactl_wrapper::Card) -> bool {
 	does_string_mention_hmd_sink(&card.properties.device_name)
 }
 
-#[allow(clippy::needless_bool)]
 fn is_source_mentioning_hmd(source: &pactl_wrapper::Source) -> bool {
-	if let Some(source_card_name) = &source.properties.card_name
-		&& does_string_mention_hmd_source(source_card_name)
-	{
-		return true;
-	}
-
-	// WiVRn
-	if source.name == "wivrn.source" {
-		return true;
-	}
-
-	false
+	source
+		.properties
+		.card_name
+		.as_ref()
+		.is_some_and(|name| does_string_mention_hmd_source(name))
 }
 
 fn get_profile_display_name(profile_name: &str, card: &pactl_wrapper::Card) -> ProfileDisplayName {
@@ -551,17 +541,7 @@ fn get_best_profile_from_array<'a>(arr: &[CardPriorityResult<'a>]) -> Option<Car
 
 fn switch_to_vr_speakers(globals: &WguiGlobals, frontend_tasks: &FrontendTasks) -> anyhow::Result<()> {
 	let cards = pactl_wrapper::list_cards()?;
-	let sinks = pactl_wrapper::list_sinks()?;
 	let mut best_profiles = Vec::new();
-
-	// Check for WiVRn presence
-	for sink in sinks {
-		if sink.name.contains("wivrn") {
-			pactl_wrapper::set_default_sink(sink.index)?;
-			push_popup_speakers_set_successfully(globals, frontend_tasks, "WiVRn");
-			return Ok(());
-		}
-	}
 
 	for card in &cards {
 		if !is_card_mentioning_hmd(card) {
@@ -768,14 +748,8 @@ impl View {
 			par.insert("device_name", disp.name.as_str());
 			par.insert("device_icon", disp.icon_path);
 		} else {
-			let icon_path = if params.device_desc.contains("WiVRn") {
-				"@/dashboard/wivrn_head_symbolic.svg"
-			} else {
-				"@/dashboard/binary.svg"
-			};
-
 			par.insert("device_name", params.device_desc.as_str());
-			par.insert("device_icon", icon_path);
+			par.insert("device_icon", "@/dashboard/binary.svg");
 		}
 
 		par.insert(

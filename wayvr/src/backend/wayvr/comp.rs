@@ -31,7 +31,6 @@ use smithay::wayland::pointer_constraints::PointerConstraintsHandler;
 use smithay::wayland::relative_pointer::RelativePointerManagerState;
 use smithay::wayland::selection::data_device::{
     DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus,
-    set_data_device_selection,
 };
 use smithay::wayland::selection::{self, SelectionHandler};
 use smithay::wayland::selection::{
@@ -59,11 +58,11 @@ use wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use wayland_server::protocol::wl_surface::WlSurface;
 use wlx_capture::DrmFourcc;
 
+use super::event_queue::SyncEventQueue;
 use super::icon::{self, ToplevelIconSnapshot};
 use super::session::SessionRegistry;
 use crate::backend::wayvr::image_importer::ImageImporter;
 use crate::backend::wayvr::{SurfaceBufWithImage, WAYVR_SCREEN_RES, time};
-use crate::ipc::event_queue::SyncEventQueue;
 
 use super::WayVRTask;
 
@@ -81,6 +80,7 @@ pub struct Application {
     pub current_icons: HashMap<ObjectId, ToplevelIconSnapshot>,
     pub sessions: SessionRegistry,
     pub toplevel_tags: HashMap<ObjectId, Arc<str>>,
+    #[allow(dead_code)] // held so the seat stays registered
     pub seat: Seat<Application>,
     pub seat_state: SeatState<Application>,
     pub shm: ShmState,
@@ -114,15 +114,6 @@ impl Application {
     pub fn cleanup(&mut self) {
         self.image_importer.cleanup();
         self.output.cleanup();
-    }
-
-    pub fn set_clipboard_text(&mut self, content: &str) {
-        let mime_types = vec![
-            "text/plain;charset=utf-8".to_string(),
-            "text/plain".to_string(),
-        ];
-        let user_data = Arc::from(content.as_bytes());
-        set_data_device_selection(&self.display_handle, &self.seat, mime_types, user_data);
     }
 
     fn popups_commit(&mut self, surface: &WlSurface) {

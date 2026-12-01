@@ -45,7 +45,7 @@ pub(super) fn install_manifest(app_mgr: &mut ApplicationsManager) -> anyhow::Res
                 strings: object!{
                     "en_us": object!{
                         name: "WayVR",
-                        description: "A lightweight Wayland desktop overlay for OpenVR/OpenXR",
+                        description: "A lightweight desktop overlay for SteamVR",
                     },
                 },
             },

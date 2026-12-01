@@ -23,12 +23,7 @@ use {
 impl ScreenBackend {
     pub fn new_xshm(screen: Arc<XshmScreen>, app: &AppState) -> Self {
         let capture = new_wlx_capture!(app, XshmCapture::new(screen.clone()));
-        Self::new_raw(
-            screen.name.clone(),
-            app.feats.xr_backend,
-            CaptureType::Xshm,
-            capture,
-        )
+        Self::new_raw(screen.name.clone(), CaptureType::Xshm, capture)
     }
 }
 

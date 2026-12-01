@@ -7,7 +7,6 @@ use glam::{Affine2, DVec2, Vec2, vec2};
 use wlx_capture::{WlxCapture, frame::Transform};
 
 use crate::{
-    XrBackend,
     backend::input::{HoverResult, PointerHit, PointerMode},
     overlays::screen::capture::MyFirstDmaExporter,
     state::AppState,
@@ -21,7 +20,7 @@ use crate::{
 };
 use wlx_common::{
     config::CaptureMethod,
-    overlays::{BackendAttrib, BackendAttribValue, MouseTransform, StereoMode},
+    overlays::{BackendAttrib, BackendAttribValue, MouseTransform},
 };
 
 use super::capture::{ScreenPipeline, WlxCaptureIn, WlxCaptureOut, receive_callback};
@@ -59,9 +58,6 @@ pub struct ScreenBackend {
     meta: Option<FrameMeta>,
     mouse_transform: Affine2,
     interaction_transform: Option<Affine2>,
-    stereo: Option<StereoMode>,
-    stereo_full_frame: bool,
-    stereo_adjust_mouse: bool,
     pub(super) logical_pos: Vec2,
     pub(super) logical_size: Vec2,
     mouse_transform_override: MouseTransform,
@@ -71,7 +67,6 @@ pub struct ScreenBackend {
 impl ScreenBackend {
     pub(super) fn new_raw(
         name: Arc<str>,
-        xr_backend: XrBackend,
         capture_type: CaptureType,
         capture: Box<dyn WlxCapture<WlxCaptureIn, WlxCaptureOut>>,
     ) -> Self {
@@ -84,9 +79,6 @@ impl ScreenBackend {
             meta: None,
             mouse_transform: Affine2::ZERO,
             interaction_transform: None,
-            stereo: xr_backend.is_open_xr().then_some(StereoMode::None),
-            stereo_full_frame: false,
-            stereo_adjust_mouse: false,
             logical_pos: Vec2::ZERO,
             logical_size: Vec2::ZERO,
             mouse_transform_override: MouseTransform::Default,
@@ -95,18 +87,8 @@ impl ScreenBackend {
     }
 
     pub(super) fn apply_mouse_transform_with_override(&mut self, transform: Transform) {
-        let mut size = self.logical_size;
+        let size = self.logical_size;
         let pos = self.logical_pos;
-
-        if self.stereo_adjust_mouse
-            && let Some(stereo) = self.stereo.as_ref()
-        {
-            match stereo {
-                StereoMode::LeftRight | StereoMode::RightLeft => size.x *= 0.5,
-                StereoMode::TopBottom | StereoMode::BottomTop => size.y *= 0.5,
-                _ => {}
-            }
-        }
 
         self.mouse_transform = match transform {
             Transform::Normal | Transform::Undefined => {
@@ -209,23 +191,7 @@ impl OverlayBackend for ScreenBackend {
         }
 
         if let Some(frame) = self.capture.receive() {
-            let stereo = self.stereo.unwrap_or(StereoMode::None);
-            let mut meta = frame.get_frame_meta(&app.session.config, stereo);
-
-            if let Some(stereo) = self.stereo {
-                // Apply stereo full frame logic
-                if self.stereo_full_frame {
-                    match stereo {
-                        StereoMode::LeftRight | StereoMode::RightLeft => {
-                            meta.extent[0] /= 2;
-                        }
-                        StereoMode::TopBottom | StereoMode::BottomTop => {
-                            meta.extent[1] /= 2;
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            let meta = frame.get_frame_meta(&app.session.config);
 
             if let Some(pipeline) = self.pipeline.as_mut() {
                 if self.meta.is_some_and(|old| old.extent != meta.extent)
@@ -240,8 +206,7 @@ impl OverlayBackend for ScreenBackend {
                     self.interaction_transform = Some(ui_transform(meta.extent));
                 }
             } else {
-                let pipeline =
-                    ScreenPipeline::new(&meta, app, stereo, [0., 0.], frame.format.transform)?;
+                let pipeline = ScreenPipeline::new(&meta, app, [0., 0.], frame.format.transform)?;
                 self.pipeline = Some(pipeline);
                 self.interaction_transform = Some(ui_transform(meta.extent));
             }
@@ -360,46 +325,17 @@ impl OverlayBackend for ScreenBackend {
     }
     fn get_attrib(&self, attrib: BackendAttrib) -> Option<BackendAttribValue> {
         match attrib {
-            BackendAttrib::Stereo => self.stereo.map(BackendAttribValue::Stereo),
             BackendAttrib::MouseTransform => Some(BackendAttribValue::MouseTransform(
                 self.mouse_transform_override,
-            )),
-            BackendAttrib::StereoFullFrame => {
-                Some(BackendAttribValue::StereoFullFrame(self.stereo_full_frame))
-            }
-            BackendAttrib::StereoAdjustMouse => Some(BackendAttribValue::StereoAdjustMouse(
-                self.stereo_adjust_mouse,
             )),
             _ => None,
         }
     }
     fn set_attrib(&mut self, _app: &mut AppState, value: BackendAttribValue) -> bool {
         match value {
-            BackendAttribValue::Stereo(new) => {
-                if let Some(stereo) = self.stereo.as_mut() {
-                    log::debug!("{}: stereo: {stereo:?} → {new:?}", self.name);
-                    *stereo = new;
-                    if let Some(pipeline) = self.pipeline.as_mut() {
-                        pipeline.ensure_stereo(new);
-                    }
-                    true
-                } else {
-                    false
-                }
-            }
             BackendAttribValue::MouseTransform(new) => {
                 self.mouse_transform_override = new;
                 let frame_transform = mouse_transform_to_transform(new);
-                self.apply_mouse_transform_with_override(frame_transform);
-                true
-            }
-            BackendAttribValue::StereoFullFrame(new) => {
-                self.stereo_full_frame = new;
-                true
-            }
-            BackendAttribValue::StereoAdjustMouse(new) => {
-                self.stereo_adjust_mouse = new;
-                let frame_transform = mouse_transform_to_transform(self.mouse_transform_override);
                 self.apply_mouse_transform_with_override(frame_transform);
                 true
             }

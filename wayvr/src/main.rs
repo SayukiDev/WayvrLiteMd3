@@ -25,7 +25,6 @@ mod backend;
 mod config;
 mod graphics;
 mod gui;
-mod ipc;
 mod overlays;
 mod shaders;
 mod state;
@@ -51,7 +50,6 @@ use wgui::{font_config::WguiFontConfig, globals::WguiGlobals};
 
 use crate::{config::load_general_config, subsystem::dbus::DbusConnector};
 use wlx_common::{
-    XrBackend,
     config::GeneralConfig,
     config_io::{self, get_config_file_path},
     locale::WayVRLangProvider,
@@ -63,25 +61,15 @@ pub static RUNNING: AtomicBool = AtomicBool::new(true);
 pub static RESTART: AtomicBool = AtomicBool::new(false);
 pub static KEYMAP_CHANGE: AtomicBool = AtomicBool::new(false);
 
-/// The lightweight desktop overlay for OpenVR and OpenXR
+/// The lightweight desktop overlay for SteamVR
 #[derive(Default, Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
-    #[cfg(feature = "openvr")]
-    /// Force OpenVR backend
-    #[arg(long)]
-    openvr: bool,
-
-    #[cfg(feature = "openxr")]
-    /// Force OpenXR backend
-    #[arg(long)]
-    openxr: bool,
-
-    /// Show the working set of overlay on startup. Also skips tutorial.
+    /// Show the working set of overlay on startup.
     #[arg(long)]
     show: bool,
 
-    /// Wait for a runtime to be available instead of exiting
+    /// Wait for SteamVR to be available instead of exiting
     #[arg(long)]
     wait: bool,
 
@@ -100,10 +88,6 @@ struct Args {
     /// Disable desktop access altogether.
     #[arg(long)]
     headless: bool,
-
-    /// Start a XDG desktop session, for when you want WayVR to be your main desktop. Implies --headless.
-    #[arg(long)]
-    session: bool,
 
     /// Do not auto-start registered apps
     #[arg(long)]
@@ -128,7 +112,7 @@ fn load_config() -> GeneralConfig {
     load_general_config()
 }
 
-fn init_run_params(no_audio: bool, session: bool, capture_input: bool) -> backend::RunParams {
+fn init_run_params(no_audio: bool, capture_input: bool) -> backend::RunParams {
     let assets = Box::new(gui::asset::GuiAsset {});
     let config = load_config();
     let lang_provider = WayVRLangProvider::from_config(&config);
@@ -147,7 +131,6 @@ fn init_run_params(no_audio: bool, session: bool, capture_input: bool) -> backen
         wgui_globals,
         config,
         no_audio,
-        session,
         capture_input,
     }
 }
@@ -185,7 +168,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     log::info!("Welcome to {}!", get_version_string());
     log::info!("It is {}.", chrono::Local::now().format("%c"));
 
-    #[cfg(feature = "openvr")]
     if args.skip_manifest {
         crate::backend::openvr::openvr_uninstall();
         return Ok(());
@@ -193,65 +175,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     setup_signal_hooks()?;
 
-    let mut used_backend = None;
-    auto_run(&args, &mut used_backend);
+    auto_run(&args);
 
     if RESTART.load(Ordering::Relaxed) {
         log::warn!("Restarting...");
         let exe = std::env::current_exe()?;
-        let _ = Command::new(exe)
-            .args(restart_args(&args, used_backend))
-            .spawn();
+        let _ = Command::new(exe).args(restart_args(&args)).spawn();
     }
 
     Ok(())
 }
 
-#[allow(unused_mut, clippy::similar_names)]
-fn auto_run(args: &Args, out_backend: &mut Option<XrBackend>) {
-    let mut tried_xr = false;
-    let mut tried_vr = false;
+fn auto_run(args: &Args) {
+    use crate::backend::{BackendError, openvr::openvr_run};
 
     loop {
-        #[cfg(feature = "openxr")]
-        if !args_get_openvr(args) {
-            use crate::backend::{BackendError, openxr::openxr_run};
-            tried_xr = true;
-            match openxr_run(
-                args,
-                init_run_params(args.no_audio, args.session, args.capture_input),
-            ) {
-                Ok(()) => {
-                    out_backend.replace(XrBackend::OpenXR);
-                    return;
-                }
-                Err(BackendError::NotSupported) => (),
-                Err(e) => {
-                    out_backend.replace(XrBackend::OpenXR);
-                    log::error!("{e:?}");
-                    return;
-                }
-            }
-        }
-
-        #[cfg(feature = "openvr")]
-        if !args_get_openxr(args) {
-            use crate::backend::{BackendError, openvr::openvr_run};
-            tried_vr = true;
-            match openvr_run(
-                args,
-                init_run_params(args.no_audio, args.session, args.capture_input),
-            ) {
-                Ok(()) => {
-                    out_backend.replace(XrBackend::OpenVR);
-                    return;
-                }
-                Err(BackendError::NotSupported) => (),
-                Err(e) => {
-                    out_backend.replace(XrBackend::OpenVR);
-                    log::error!("{e:?}");
-                    return;
-                }
+        match openvr_run(args, init_run_params(args.no_audio, args.capture_input)) {
+            Ok(()) => return,
+            Err(BackendError::NotSupported) => (),
+            Err(e) => {
+                log::error!("{e:?}");
+                return;
             }
         }
 
@@ -269,18 +213,14 @@ fn auto_run(args: &Args, out_backend: &mut Option<XrBackend>) {
         }
     }
 
-    log::error!("No more backends to try");
+    log::error!("SteamVR is not running");
 
-    let instructions_key = match (tried_xr, tried_vr) {
-        (true, true) => "NOTIFICATION.NOT_RUNNING_XR_VR",
-        (false, true) => "NOTIFICATION.NOT_RUNNING_VR",
-        (true, false) => "NOTIFICATION.NOT_RUNNING_XR",
-        _ => "NOTIFICATION.INVALID_ARGS",
-    };
+    let run_params = init_run_params(args.no_audio, args.capture_input);
 
-    let run_params = init_run_params(args.no_audio, args.session, args.capture_input);
-
-    let instructions_str = run_params.wgui_globals.i18n().translate(instructions_key);
+    let instructions_str = run_params
+        .wgui_globals
+        .i18n()
+        .translate("NOTIFICATION.NOT_RUNNING_VR");
 
     let instructions_title = run_params
         .wgui_globals
@@ -290,47 +230,13 @@ fn auto_run(args: &Args, out_backend: &mut Option<XrBackend>) {
     let instructions = format!("{instructions_title}\n{instructions_str}");
 
     let _ = DbusConnector::default().notify_send("WayVR", &instructions, 1, 30000, 0, false);
-
-    #[cfg(not(any(feature = "openvr", feature = "openxr")))]
-    compile_error!("No VR support! Enable either openvr or openxr features!");
 }
 
-#[allow(dead_code, unused_variables)]
-const fn args_get_openvr(args: &Args) -> bool {
-    #[cfg(feature = "openvr")]
-    let ret = args.openvr;
-
-    #[cfg(not(feature = "openvr"))]
-    let ret = false;
-
-    ret
-}
-
-#[allow(dead_code, unused_variables)]
-const fn args_get_openxr(args: &Args) -> bool {
-    #[cfg(feature = "openxr")]
-    let ret = args.openxr;
-
-    #[cfg(not(feature = "openxr"))]
-    let ret = false;
-
-    ret
-}
-
-fn restart_args(args: &Args, backend: Option<XrBackend>) -> Vec<&'static str> {
+fn restart_args(args: &Args) -> Vec<&'static str> {
     let mut flags = vec!["--replace", "--show"];
-
-    match backend {
-        Some(XrBackend::OpenXR) => flags.push("--openxr"),
-        Some(XrBackend::OpenVR) => flags.push("--openvr"),
-        None => {}
-    }
 
     if args.headless {
         flags.push("--headless");
-    }
-    if args.session {
-        flags.push("--session");
     }
     if args.skip_manifest {
         flags.push("--skip-manifest");

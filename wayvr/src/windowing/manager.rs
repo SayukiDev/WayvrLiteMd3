@@ -11,7 +11,7 @@ use slotmap::{Key, SecondaryMap, SlotMap};
 use wgui::{i18n::Translation, log::LogErr};
 use wlx_common::{
     DesktopBackend,
-    astr_containers::{AStrMap, AStrMapExt, AStrSetExt},
+    astr_containers::{AStrMap, AStrMapExt},
     config::SerializedWindowSet,
     overlays::{BackendAttrib, BackendAttribValue, ToastTopic},
     windowing::{OverlayWindowState, Positioning},
@@ -23,11 +23,9 @@ use crate::{
     config::save_state,
     overlays::{
         anchor::{create_alltab_help, create_anchor, create_grab_help},
-        custom::create_custom,
         dashboard::{DASH_NAME, create_dash_frontend},
         edit::EditWrapperManager,
         keyboard::create_keyboard,
-        passthrough::{PASSTHRU_PREFIX, new_passthru},
         screen::create_screens,
         toast::Toast,
         watch::{WATCH_NAME, create_watch},
@@ -165,47 +163,9 @@ where
         let alttab_help = OverlayWindowData::from_config(create_alltab_help(app)?);
         me.add(alttab_help, app);
 
-        #[cfg(feature = "whisper")]
-        {
-            use crate::overlays::whisper::create_whisper;
-            let whisper = OverlayWindowData::from_config(create_whisper(app)?);
-            me.add(whisper, app);
-        }
-
-        let custom_panels = app.session.config.custom_panels.clone();
-        for name in custom_panels {
-            let Some(panel) = create_custom(app, name) else {
-                continue;
-            };
-            log::info!("Loaded custom panel '{}'", panel.name);
-            me.add(OverlayWindowData::from_config(panel), app);
-        }
-
         // overwrite default layout with saved layout, if exists
         me.restore_layout(app);
         me.overlays_changed(app)?;
-
-        // recreate saved passthru overlays
-        let saved_passthrus: Vec<_> = app
-            .session
-            .config
-            .spawn_overlays
-            .iter()
-            .filter(|name| name.starts_with(PASSTHRU_PREFIX))
-            .cloned()
-            .collect();
-        for name in saved_passthrus {
-            if me.lookup(&name).is_none() {
-                let mut config = new_passthru(name.clone(), app);
-                config.show_on_spawn = me.global_set.hidden_overlays.arc_get(&name).is_none();
-
-                me.add_with_spawn_pos(
-                    OverlayWindowData::from_config(config),
-                    app,
-                    SpawnPos::FixedNoRealign,
-                );
-            }
-        }
 
         for id in [me.watch_id, me.keyboard_id] {
             for ev in [
@@ -415,30 +375,6 @@ where
                         .notify(app, OverlayEventData::ColorPaletteRefresh);
                 }
             }
-            OverlayTask::GlobalChange(GlobalChange::CustomPanel(name)) => {
-                let id_to_remove = self
-                    .overlays
-                    .iter()
-                    .find(|(_, o)| {
-                        o.config.category == OverlayCategory::Panel && o.config.name == name
-                    })
-                    .map(|(oid, _)| oid);
-
-                if let Some(oid) = id_to_remove
-                    && let Some(o) = self.remove_by_selector(&OverlaySelector::Id(oid), app)
-                {
-                    log::info!("Dropped custom panel '{}'", o.config.name);
-                    self.on_overlay_dropped(app, oid, &o);
-                    self.dropped_overlays.push_back(o);
-                }
-
-                if app.session.config.custom_panels.arc_get(&name)
-                    && let Some(panel) = create_custom(app, name)
-                {
-                    log::info!("Loaded custom panel '{}'", panel.name);
-                    self.add(OverlayWindowData::from_config(panel), app);
-                }
-            }
             OverlayTask::CleanupOverlays(category) => {
                 let mut ids_to_remove = vec![];
                 for (oid, o) in &self.overlays {
@@ -532,32 +468,6 @@ where
                     log::debug!("Dropping expired overlay {}", o.config.name);
                     self.on_overlay_dropped(app, id, &o);
                     self.dropped_overlays.push_back(o);
-                }
-            }
-            OverlayTask::ModifyPanel(task) => {
-                if let Some(oid) = self.lookup(&task.overlay)
-                    && let Some(o) = self.mut_by_id(oid)
-                {
-                    if !matches!(
-                        o.config.category,
-                        OverlayCategory::Panel
-                            | OverlayCategory::Keyboard
-                            | OverlayCategory::Internal
-                    ) {
-                        log::warn!(
-                            "Received command for '{}', but this overlay does not support commands",
-                            task.overlay
-                        );
-                        return Ok(());
-                    }
-
-                    o.config.backend.notify(
-                        app,
-                        OverlayEventData::CustomCommand {
-                            element: task.element,
-                            command: task.command,
-                        },
-                    )?;
                 }
             }
         }
@@ -711,12 +621,7 @@ where
     }
 }
 
-const SAVED_ATTRIBS: &[BackendAttrib] = &[
-    BackendAttrib::Stereo,
-    BackendAttrib::StereoFullFrame,
-    BackendAttrib::MouseTransform,
-    BackendAttrib::WindowSize,
-];
+const SAVED_ATTRIBS: &[BackendAttrib] = &[BackendAttrib::MouseTransform, BackendAttrib::WindowSize];
 
 impl<T> OverlayWindowManager<T> {
     pub fn pop_dropped(&mut self) -> Option<OverlayWindowData<T>> {
@@ -998,15 +903,6 @@ impl<T> OverlayWindowManager<T> {
             app.session.config.sets.push(serialized);
         }
 
-        for o in self.overlays.values() {
-            if matches!(o.config.category, OverlayCategory::Passthru) {
-                app.session
-                    .config
-                    .spawn_overlays
-                    .push(o.config.name.clone());
-            }
-        }
-
         // serialize global set into `sets` with key GLOBAL_SET
         // overlays: active states + inactive states; hidden_overlays: explicitly toggled off
         let mut global_overlays: HashMap<_, _> =
@@ -1207,43 +1103,6 @@ impl<T> OverlayWindowManager<T> {
         self.edit_mode
     }
 
-    pub const fn get_current_set(&self) -> Option<usize> {
-        self.current_set
-    }
-
-    pub const fn get_total_sets(&self) -> usize {
-        self.sets.len()
-    }
-
-    pub fn list_overlays(&self, visible: bool, hidden: bool) -> Vec<String> {
-        let current = self
-            .current_set
-            .unwrap_or(self.restore_set)
-            .min(self.sets.len() - 1);
-        let mut names = Vec::new();
-
-        for (id, o) in &self.overlays {
-            let active = o.config.is_active();
-
-            // non-global overlays saved in another set belong to that set
-            if !o.config.global
-                && self
-                    .sets
-                    .iter()
-                    .enumerate()
-                    .any(|(i, set)| i != current && set.overlays.contains_key(id))
-            {
-                continue;
-            }
-
-            if (active && visible) || (!active && hidden) {
-                names.push(o.config.name.to_string());
-            }
-        }
-
-        names
-    }
-
     pub fn set_edit_mode(&mut self, enabled: bool, app: &mut AppState) -> anyhow::Result<()> {
         let changed = enabled != self.edit_mode;
         self.edit_mode = enabled;
@@ -1358,10 +1217,6 @@ impl<T> OverlayWindowManager<T> {
     #[allow(dead_code)]
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (OverlayID, &'_ mut OverlayWindowData<T>)> {
         self.overlays.iter_mut()
-    }
-
-    pub fn values(&self) -> impl Iterator<Item = &'_ OverlayWindowData<T>> {
-        self.overlays.values()
     }
 
     pub fn values_mut(&mut self) -> impl Iterator<Item = &'_ mut OverlayWindowData<T>> {
@@ -1541,7 +1396,7 @@ impl<T> OverlayWindowManager<T> {
                     && overlay.config.active_state.is_some()
                     && matches!(
                         overlay.config.category,
-                        OverlayCategory::Panel | OverlayCategory::WayVR | OverlayCategory::Screen
+                        OverlayCategory::WayVR | OverlayCategory::Screen
                     )
             })
             .max_by_key(|(_, overlay)| overlay.birthframe)

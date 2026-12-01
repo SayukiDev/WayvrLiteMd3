@@ -16,7 +16,7 @@ use wlx_common::{dash_interface::InterfaceFeats, overlays::ToastTopic};
 
 use crate::system::SystemTaskManager;
 use crate::{
-    Args, FRAME_COUNTER, RUNNING, XrBackend,
+    Args, FRAME_COUNTER, RUNNING,
     backend::{
         BackendError, RunParams,
         input::interact,
@@ -31,7 +31,7 @@ use crate::{
     },
     config::{save_settings, save_state},
     graphics::{GpuFutures, init_openvr_graphics},
-    overlays::{osd::Osd, toast::Toast},
+    overlays::toast::Toast,
     state::AppState,
     windowing::{
         backend::{RenderResources, RenderTarget, ShouldRender},
@@ -44,7 +44,6 @@ pub mod input;
 pub mod lines;
 pub mod manifest;
 pub mod overlay;
-pub mod playspace;
 
 pub fn openvr_uninstall() {
     let app_type = EVRApplicationType::VRApplication_Overlay;
@@ -74,7 +73,6 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     let mut system_mgr = context.system_mngr();
     let mut overlay_mgr = context.overlay_mngr();
     let mut settings_mgr = context.settings_mngr();
-    let mut chaperone_mgr = context.chaperone_setup_mngr();
     let mut compositor_mgr = context.compositor_mngr();
 
     let device_extensions_fn = |physical_device_handle: u64| {
@@ -84,7 +82,7 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     let mut compositor_mgr = context.compositor_mngr();
     let instance_extensions = compositor_mgr.get_vulkan_instance_extensions_required();
 
-    let feats = InterfaceFeats::default_for_backend(XrBackend::OpenVR);
+    let feats = InterfaceFeats::default();
 
     let mut app = {
         let (gfx, gfx_extras) = init_openvr_graphics(instance_extensions, device_extensions_fn)?;
@@ -94,7 +92,6 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     app.session.no_autostart = args.no_autostart;
 
     if args.show {
-        app.session.config.tutorial_graduated = true;
         app.tasks.enqueue_at(
             TaskType::Overlay(OverlayTask::ShowHide),
             Instant::now().add(Duration::from_secs(1)),
@@ -121,8 +118,7 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     let mut dash_toast_shown = false;
     let mut dash_toast_id = None;
 
-    let mut playspace = playspace::PlayspaceMover::new();
-    playspace.playspace_changed(&mut compositor_mgr, &mut chaperone_mgr);
+    let mut universe = compositor_mgr.get_tracking_space();
 
     set_action_manifest(&mut input_mgr)?;
 
@@ -184,7 +180,7 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                         next_device_update = Instant::now();
                     }
                     EV_SEAT_ZERO | EV_STAND_ZERO | EV_CHAP_CHANGED | EV_SCENE_CHANGED => {
-                        playspace.playspace_changed(&mut compositor_mgr, &mut chaperone_mgr);
+                        universe = compositor_mgr.get_tracking_space();
                     }
                     EV_IPD_CHANGED => {
                         if let Ok(ipd) = system_mgr.get_tracked_device_property::<f32>(
@@ -194,13 +190,6 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                             let ipd = (ipd * 1000.0).round();
                             if (ipd - app.input_state.ipd).abs() > 0.05 {
                                 log::info!("IPD: {:.1} mm -> {:.1} mm", app.input_state.ipd, ipd);
-                                Osd {
-                                    topic: ToastTopic::IpdChange,
-                                    title: "IPD".into(),
-                                    value: format!("{ipd:.1} mm"),
-                                    level: None,
-                                }
-                                .show(&mut app);
                             }
                             app.input_state.ipd = ipd;
                         }
@@ -259,15 +248,9 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 TaskType::Global(task) => {
                     task(&mut app);
                 }
-                TaskType::Input(task) => {
-                    app.input_state.handle_task(task);
-                }
                 TaskType::System(task) => SystemTaskManager::handle_task(task)?,
                 TaskType::Overlay(task) => {
                     overlays.handle_task(&mut app, task)?;
-                }
-                TaskType::Playspace(task) => {
-                    playspace.handle_task(&mut app, &mut chaperone_mgr, &mut overlays, task);
                 }
                 TaskType::OpenVR(task) => match task {
                     OpenVrTask::ColorGain(channel, value) => {
@@ -281,16 +264,12 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                         input_source.open_bindings(&mut input_mgr);
                     }
                 },
-                #[cfg(feature = "openxr")]
-                TaskType::OpenXR(_) => {}
             }
         }
 
         while let Some(mut o) = overlays.pop_dropped() {
             o.destroy(&mut overlay_mgr);
         }
-
-        let universe = playspace.get_universe();
 
         app.input_state.pre_update();
         input_source.update(
@@ -324,8 +303,6 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
 
         overlays.tick(&mut app);
 
-        playspace.update(&mut chaperone_mgr, &mut overlays, &mut app);
-
         current_lines.clear();
 
         let haptics = interact(&mut overlays, &mut app, &mut current_lines);
@@ -355,15 +332,8 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             o.after_input(&mut overlay_mgr, &mut app)?;
         }
 
-        #[cfg(feature = "osc")]
-        if let Some(ref mut sender) = app.osc_sender {
-            let _ = sender.send_params(&overlays, &app.input_state.devices);
-        }
-
-        if let Err(e) =
-            crate::ipc::events::tick_events::<OpenVrOverlayData>(&mut app, &mut overlays)
-        {
-            log::error!("WayVR IPC tick_events failed: {e:?}");
+        if let Err(e) = crate::backend::wayvr::WvrServerState::tick_events(&mut app) {
+            log::error!("WayVR tick_events failed: {e:?}");
         }
 
         log::trace!("Rendering frame");
@@ -398,8 +368,6 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         });
 
         lines.reset();
-
-        // chaperone
     } // main_loop
 
     overlays.persist_layout(&mut app);

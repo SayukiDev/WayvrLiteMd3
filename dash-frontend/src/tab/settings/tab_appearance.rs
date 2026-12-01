@@ -3,18 +3,16 @@ use std::rc::Rc;
 use crate::{
 	frontend::FrontendTasks,
 	tab::settings::{
-		SettingType, SettingsMountParams, SettingsTab, UpdateExtra, horiz_cell,
-		macros::{options_category, options_checkbox, options_slider},
+		SettingType, SettingsMountParams, SettingsTab, horiz_cell,
+		macros::{options_category, options_checkbox},
 		mount_requires_restart,
 	},
-	util::{popup_manager::PopupHolder, wgui_simple},
-	views::{self, ViewUpdateParams, color_palettes, skymap_list},
+	util::popup_manager::PopupHolder,
+	views::{ViewUpdateParams, color_palettes},
 };
 use wgui::{
-	assets::AssetPathRef,
 	components::button::ComponentButton,
-	i18n::Translation,
-	layout::{Layout, WidgetID},
+	layout::WidgetID,
 	parser::{Fetchable, TemplateParams},
 	task::Tasks,
 };
@@ -22,24 +20,20 @@ use wgui::{
 #[derive(Clone)]
 enum LocalTask {
 	OpenColorPalettes,
-	ShowSkymapList,
 }
 
 pub struct State {
 	frontend_tasks: FrontendTasks,
 	tasks: Tasks<LocalTask>,
 	popup_color_palettes: PopupHolder<color_palettes::View>,
-	popup_skymap_list: PopupHolder<skymap_list::View>,
 }
 
 impl SettingsTab for State {
-	fn update(&mut self, par: &mut ViewUpdateParams, _extra: &UpdateExtra) -> anyhow::Result<()> {
-		self.popup_skymap_list.update(par)?;
+	fn update(&mut self, par: &mut ViewUpdateParams) -> anyhow::Result<()> {
 		self.popup_color_palettes.update(par)?;
 
 		for task in self.tasks.drain() {
 			match task {
-				LocalTask::ShowSkymapList => self.show_skymap_list(par.layout),
 				LocalTask::OpenColorPalettes => {
 					color_palettes::mount_popup(
 						self.frontend_tasks.clone(),
@@ -57,7 +51,6 @@ impl SettingsTab for State {
 impl State {
 	pub fn mount(par: SettingsMountParams) -> anyhow::Result<State> {
 		let popup_color_palettes = PopupHolder::<color_palettes::View>::default();
-		let popup_skymap_list = PopupHolder::<skymap_list::View>::default();
 		let tasks = Tasks::<LocalTask>::new();
 
 		let c = options_category(
@@ -73,40 +66,13 @@ impl State {
 
 			create_color_palettes_button(par.mp, c, tasks.clone(), &popup_color_palettes)?;
 			options_checkbox(par.mp, c, SettingType::OpaqueBackground)?;
-			options_checkbox(par.mp, c, SettingType::ShowUsername)?;
-		}
-
-		// Skymap category
-		{
-			let c = options_category(par.mp, c, "DEFINITIONS.SKYMAP", "@/dashboard/globe.svg")?;
-			options_checkbox(par.mp, c, SettingType::UseSkybox)?;
-			options_checkbox(par.mp, c, SettingType::UsePassthrough)?;
-			// "Browse skymaps" button
-			wgui_simple::create_button(wgui_simple::CreateButtonParams {
-				id_parent: c,
-				layout: par.mp.layout,
-				content: Translation::from_translation_key("APP_SETTINGS.BROWSE_SKYMAPS"),
-				icon_builtin: AssetPathRef::BuiltIn("dashboard/globe.svg"),
-				on_click: tasks.get_button_click_callback(LocalTask::ShowSkymapList),
-			})?;
-
-			options_slider(par.mp, c, SettingType::GridOpacity, 0.0, 1.0, 0.05)?;
 		}
 
 		Ok(State {
 			tasks,
 			popup_color_palettes,
-			popup_skymap_list,
 			frontend_tasks: par.frontend_tasks.clone(),
 		})
-	}
-
-	fn show_skymap_list(&mut self, layout: &mut Layout) {
-		views::skymap_list::mount_popup(
-			self.frontend_tasks.clone(),
-			layout.state.globals.clone(),
-			self.popup_skymap_list.clone(),
-		);
 	}
 }
 

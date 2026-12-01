@@ -1,17 +1,5 @@
 {
 	"EDIT_MODE": {
-		"STEREO_3D_MODE": {
-			"TITLE": "ステレオ3Dモード",
-			"SPLIT_LEFT_RIGHT": "左→右",
-			"SPLIT_RIGHT_LEFT": "右→左",
-			"SPLIT_TOP_BOTTOM": "上→下",
-			"SPLIT_BOTTOM_TOP": "下→上",
-			"FULL_FRAME": "フル3D",
-			"FULL_FRAME_SBS": "フルSBS",
-			"FULL_FRAME_TAB": "フルTAB",
-			"FULL_FRAME_BAT": "フルBAT",
-			"ADJUST_MOUSE": "マウス調整"
-		},
 		"MOUSE": {
 			"TITLE": "マウスの修正",
 			"WRONG_SCREEN_SELECTION_HELP": "カーソルが全く別のスクリーンで動く場合、\nスクリーンが正しく選択されていない可能性があります。\nReadmeをご参照ください。",
@@ -80,16 +68,12 @@
 		"FORCE_CLOSE_APP": "アプリを強制終了",
 		"HANDSFREE": {
 			"EYE_ONLY": "視線ポインター",
-			"EYE_TRACKING": "視線 + ピンチ",
-			"HMD": "HMD + ピンチ",
 			"HMD_ONLY": "HMDレーザー",
 			"NONE": "オフ",
 			"TITLE": "ハンズフリーモード"
 		},
-		"RELOAD_FROM_DISK": "ディスクからXMLを再読み込み",
 		"RESET_POSITION": "位置をリセット",
-		"TOGGLE_VISIBILITY": "表示切替",
-		"ADD_PASSTHRU": "パススルー・カットアウトを追加"
+		"TOGGLE_VISIBILITY": "表示切替"
 	},
 	"DEFAULT": "デフォルト",
 	"DISABLED": "無効",
@@ -136,12 +120,10 @@
 		"DEFAULT_TITLE": "通知",
 		"EMPTY_SET": "セットが空です！",
 		"ERROR": "エラー",
-		"FIXING_FLOOR_IN_X_SECS": "{SECONDS}秒後に床の高さを調整します...",
 		"LAST_EXISTING_SET": "最後のセットです。",
 		"LETS_ADD_OVERLAYS": "タスクバーからオーバーレイを追加しよう！",
 		"MAXIMUM_SETS_REACHED": "セット数が上限に達しました。",
 		"NO_SET_SELECTED": "セットが選択されていません。",
-		"ONE_CONTROLLER_ON_FLOOR": "コントローラーを片方、床に置いてください！",
 		"NO_KEYMAPS_CONFIGURED": "キーボードレイアウトが設定されていない",
 		"NO_KEYMAPS_CONFIGURED_HELP": "キーボードレイアウトの設定方法は wayvr.org を確認してね！",
 		"STEAMVR_DASH_TITLE": "SteamVRダッシュボード展開中",
@@ -154,31 +136,12 @@
 		"CLEANUP_MIRRORS": "表示されていない\nミラーを削除",
 		"DASHBOARD": "ダッシュボード",
 		"EDIT_MODE": "編集モード",
-		"FIX_FLOOR": "床の高さを固定",
 		"LONG_PRESS_TO_DELETE_SET": "長押しで削除",
-		"RECENTER": "プレイスペースをリセンター",
 		"SWITCH_TO_SET": "セットを切り替える",
 		"TOGGLE_FOR_CURRENT_SET": "現在のセットを切り替え"
 	},
-	"WHISPER": {
-		"TRANSCRIBE": "押して離さないで文字起こし",
-		"PASTE": "書き起こしをクリップボードにコピー",
-		"PASTE_AND_GO": "書き起こしをコピーして、フォーカス中のアプリにCtrl-Vを送信",
-		"SEND_OSC": "文字起こし結果をOSCチャットボックスに送信",
-		"UNLOAD_AND_CLOSE": "モデルを解除して閉じる",
-		"MODEL_NOT_DOWNLOADED": "音声認識が設定されていません！",
-		"DOWNLOAD_GUIDANCE": "設定の「機能」タブで音声入力の設定をしてね！",
-		"INITIAL_TEXT": "マイクボタンを長押しして文字起こしを開始...",
-		"INIT_ERROR": "Whisperエンジンの起動中にエラーが発生しました",
-		"ENTER_KEY": "Enterキー",
-		"LANGUAGE": "文字起こし言語",
-		"AUTO": "自動"
-	},
 	"NOTIFICATION": {
-		"NOT_RUNNING_XR_VR": "Monado、WiVRn、またはSteamVRが実行されていることを確認してください。",
-		"NOT_RUNNING_VR": "Monado、WiVRn、またはSteamVRが実行されているか確認してください。",
-		"NOT_RUNNING_XR": "Monado または WiVRn が実行されているか確認してください。",
-		"INVALID_ARGS": "起動引数を確認してください。",
+		"NOT_RUNNING_VR": "SteamVRが実行されているか確認してください。",
 		"COUD_NOT_CONNECT_TO_VR_RUNTIME": "VRランタイムに接続できませんでした。",
 		"SELECT_SCREEN_CAST_FOR": "ディスプレイ {DISPLAY} のスクリーンキャストを選択してください",
 		"CANNOT_CAPTURE_KBD_MOUSE": "キーボード/マウスのキャプチャを初期化できませんでした！\nユーザーが 'input' グループに所属しているか確認してください。",

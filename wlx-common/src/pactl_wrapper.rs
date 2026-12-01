@@ -11,7 +11,7 @@ pub struct VolumeChannel {
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Volume {
-	// WiVRn and other devices
+	// other devices
 	pub aux0: Option<VolumeChannel>,
 	pub aux1: Option<VolumeChannel>,
 

@@ -58,26 +58,6 @@ impl OverlayList {
                             );
                             ("Mirror", panels_root)
                         }
-                        OverlayCategory::Passthru => {
-                            let display = meta
-                                .name
-                                .rsplit('-')
-                                .next()
-                                .unwrap_or(&meta.name)
-                                .to_string();
-                            params.insert("display", display);
-                            ("Passthru", panels_root)
-                        }
-                        OverlayCategory::Panel | OverlayCategory::BuiltInPanel => {
-                            let icon: Rc<str> = if let Some(icon) = meta.icon.as_ref() {
-                                icon.to_string().into()
-                            } else {
-                                "@/edit/panel.svg".into()
-                            };
-
-                            params.insert("icon", icon);
-                            ("Panel", panels_root)
-                        }
                         OverlayCategory::WayVR => {
                             params.insert(
                                 "icon",

@@ -42,19 +42,6 @@ pub mod frag_color {
     }
 }
 
-pub mod frag_grid {
-    use super::{Arc, ShaderModule, ShaderStage, WGfx};
-
-    pub fn load(gfx: &WGfx) -> anyhow::Result<Arc<ShaderModule>> {
-        super::load(
-            gfx,
-            include_bytes!(concat!(env!("OUT_DIR"), "/grid.frag.spv")),
-            ShaderStage::Fragment,
-            &[],
-        )
-    }
-}
-
 pub mod frag_screen {
     use super::{Arc, DescriptorBinding, DescriptorType, ShaderModule, ShaderStage, WGfx};
 
@@ -126,19 +113,6 @@ pub mod frag_srgb {
                 ),
                 DescriptorBinding::new(1, 0, DescriptorType::UniformBuffer, ShaderStage::Fragment),
             ],
-        )
-    }
-}
-
-pub mod frag_sky {
-    use super::{Arc, ShaderModule, ShaderStage, WGfx};
-
-    pub fn load(gfx: &WGfx) -> anyhow::Result<Arc<ShaderModule>> {
-        super::load(
-            gfx,
-            include_bytes!(concat!(env!("OUT_DIR"), "/sky.frag.spv")),
-            ShaderStage::Fragment,
-            &[],
         )
     }
 }

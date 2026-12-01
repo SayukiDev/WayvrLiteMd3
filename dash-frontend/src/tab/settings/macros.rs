@@ -14,7 +14,7 @@ use wgui::{
 	windowing::context_menu,
 };
 use wlx_common::{
-	DesktopBackend, XrBackend,
+	DesktopBackend,
 	config::{GeneralConfig, SettingType, SettingVar, SettingVarRef},
 	dash_interface::InterfaceFeats,
 };
@@ -27,14 +27,8 @@ fn get_icon_from_setting_type(t: SettingType) -> Option<&'static str> {
 		SettingType::NotificationsSoundEnabled => Some("dashboard/notification.svg"),
 		SettingType::KeyboardSoundEnabled => Some("dashboard/keyboard.svg"),
 		SettingType::OpaqueBackground => Some("dashboard/translucent.svg"),
-		SettingType::ShowUsername => Some("dashboard/person.svg"),
-		SettingType::UseSkybox => Some("dashboard/globe.svg"),
-		SettingType::UsePassthrough => Some("dashboard/camera.svg"),
 		SettingType::BlockGameInput => Some("dashboard/block.svg"),
 		SettingType::BlockGameInputIgnoreWatch => Some("dashboard/block.svg"),
-		SettingType::BlockPosesOnKbdInteraction => Some("dashboard/block.svg"),
-		SettingType::SpaceRotateUnlocked => Some("dashboard/rotate.svg"),
-		SettingType::SpaceDragUnlocked => Some("dashboard/drag.svg"),
 		SettingType::InvertScrollDirectionX => Some("dashboard/horizontal.svg"),
 		SettingType::InvertScrollDirectionY => Some("dashboard/vertical.svg"),
 		SettingType::EnableWatch => Some("dashboard/watch.svg"),
@@ -74,26 +68,6 @@ pub fn options_split_horiz2(mp: &mut MacroParams, parent: WidgetID) -> anyhow::R
 	))
 }
 
-pub fn options_split_horiz3(mp: &mut MacroParams, parent: WidgetID) -> anyhow::Result<(WidgetID, WidgetID, WidgetID)> {
-	let id1 = mp.gen_id();
-	let id2 = mp.gen_id();
-	let id3 = mp.gen_id();
-
-	let mut params = TemplateParams::new();
-	params.insert("id1", id1.clone());
-	params.insert("id2", id2.clone());
-	params.insert("id3", id3.clone());
-
-	mp.parser_state
-		.instantiate_template(mp.doc_params, "SettingsSplitHoriz3", mp.layout, parent, params)?;
-
-	Ok((
-		mp.parser_state.get_widget_id(&id1)?,
-		mp.parser_state.get_widget_id(&id2)?,
-		mp.parser_state.get_widget_id(&id3)?,
-	))
-}
-
 pub fn options_category(
 	mp: &mut MacroParams,
 	parent: WidgetID,
@@ -111,62 +85,6 @@ pub fn options_category(
 		.instantiate_template(mp.doc_params, "SettingsGroupBox", mp.layout, parent, params)?;
 
 	mp.parser_state.get_widget_id(&id)
-}
-
-pub fn options_stat_row(mp: &mut MacroParams, parent: WidgetID, translation: &str) -> anyhow::Result<WidgetID> {
-	let id = mp.gen_id();
-
-	let mut params = TemplateParams::new();
-	params.insert("id", id.clone());
-	params.insert("translation", translation);
-
-	mp.parser_state
-		.instantiate_template(mp.doc_params, "StatRow", mp.layout, parent, params)?;
-
-	mp.parser_state.get_widget_id(&id)
-}
-
-pub fn options_diagnostics_row(
-	mp: &mut MacroParams,
-	parent: WidgetID,
-	title: &str,
-	tooltip_str: &str,
-	checked: bool,
-) -> anyhow::Result<()> {
-	let mut params = TemplateParams::new();
-	params.insert("title", title);
-	params.insert("tooltip_str", tooltip_str);
-	params.insert("color", if checked { "success" } else { "danger" });
-
-	params.insert(
-		"sprite",
-		if checked {
-			"@/dashboard/check.svg"
-		} else {
-			"@/dashboard/cross.svg"
-		},
-	);
-
-	mp.parser_state
-		.instantiate_template(mp.doc_params, "DiagnosticsRow", mp.layout, parent, params)?;
-
-	Ok(())
-}
-
-pub fn options_diagnostics_drm_card(
-	mp: &mut MacroParams,
-	parent: WidgetID,
-	name: &str,
-	info: &str,
-) -> anyhow::Result<()> {
-	let mut params = TemplateParams::new();
-	params.insert("name", name);
-	params.insert("info", info);
-
-	mp.parser_state
-		.instantiate_template(mp.doc_params, "DiagnosticsDrmCard", mp.layout, parent, params)?;
-
-	Ok(())
 }
 
 pub fn options_checkbox<'a>(mp: &'a mut MacroParams, parent: WidgetID, setting: SettingType) -> anyhow::Result<()> {
@@ -326,14 +244,6 @@ where
 }
 
 pub enum DropdownAction {
-	WhisperModels {
-		id_label: Rc<str>,
-		file_name: Option<&'static str>,
-	},
-	WhisperGpu {
-		id_label: Rc<str>,
-		idx: usize,
-	},
 	Enum {
 		id_label: Rc<str>,
 		setting_str: Rc<str>,
@@ -377,12 +287,6 @@ where
 		.iter()
 		.filter_map(|item| {
 			if item.get_bool("Hidden").unwrap_or(false) {
-				return None;
-			}
-			if item
-				.get_str("Backend")
-				.is_some_and(|x| XrBackend::try_from(x).unwrap() != feats.xr_backend)
-			{
 				return None;
 			}
 			if item
@@ -456,35 +360,6 @@ pub fn options_danger_button(
 
 	mp.parser_state
 		.instantiate_template(mp.doc_params, "DangerButton", mp.layout, parent, params)?;
-
-	let btn = mp.parser_state.fetch_component_as::<ComponentButton>(&id)?;
-	btn.on_click(Rc::new({
-		let tasks = mp.tasks.clone();
-		move |_common, _e| {
-			tasks.push(task.clone());
-			Ok(())
-		}
-	}));
-
-	Ok(())
-}
-
-pub fn options_button(
-	mp: &mut MacroParams,
-	parent: WidgetID,
-	translation: &str,
-	icon: &str,
-	task: Task,
-) -> anyhow::Result<()> {
-	let id = mp.gen_id();
-
-	let mut params = TemplateParams::new();
-	params.insert("id", id.clone());
-	params.insert("translation", translation);
-	params.insert("icon", icon);
-
-	mp.parser_state
-		.instantiate_template(mp.doc_params, "ButtonText", mp.layout, parent, params)?;
 
 	let btn = mp.parser_state.fetch_component_as::<ComponentButton>(&id)?;
 	btn.on_click(Rc::new({

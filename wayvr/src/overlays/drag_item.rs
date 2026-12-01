@@ -12,7 +12,7 @@ use wgui::gfx::{
 };
 use wlx_common::{
     common::LeftRight,
-    overlays::{BackendAttrib, BackendAttribValue, StereoMode},
+    overlays::{BackendAttrib, BackendAttribValue},
     windowing::{OverlayWindowState, Positioning},
 };
 
@@ -219,7 +219,6 @@ impl OverlayBackend for DragItemBackend {
             extent,
             format: surfaces[0].image.format(),
             clear: WGfxClearMode::Clear([0.0, 0.0, 0.0, 0.0]),
-            stereo: StereoMode::None,
             ..Default::default()
         });
         self.surfaces = surfaces;

@@ -1,11 +1,6 @@
-pub mod cached_fetcher;
-pub mod networking;
-pub mod openxr_bindings;
 pub mod popup_manager;
-pub mod steam_utils;
 pub mod toast_manager;
 pub mod wgui_simple;
-pub mod whisper;
 
 // works good enough
 pub fn is_exec_installed(exec: &str) -> bool {

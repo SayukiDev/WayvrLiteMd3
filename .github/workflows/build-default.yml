@@ -29,7 +29,7 @@ jobs:
     - name: Check Features
       run: |
         fails=""
-        for features in "openxr,wayland,osc,whisper" "openvr,x11" "openvr,openxr,osc" "openvr,openxr,wayland,x11,whisper"; do
+        for features in "wayland" "x11" "wayland,x11"; do
           cargo check --no-default-features --features "$features" || fails="$fails $features"
         done
         if [ -n "$fails" ]; then

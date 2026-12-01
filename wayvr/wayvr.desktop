@@ -1,10 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=WayVR
-Comment=Your way to enjoy VR on Linux
+Comment=Desktop and apps in SteamVR
 Exec=wayvr
 Icon=wayvr
 Terminal=true
-Categories=Utility;X-WiVRn-VR;
-X-XR-Plugin=true
-X-XR-Plugin-Exec=wayvr --openxr
+Categories=Utility;

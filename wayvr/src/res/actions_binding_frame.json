@@ -7,38 +7,29 @@
          "chords" : [
             {
                "inputs" : [
-                  [ "/user/hand/left/input/bumper", "single" ],
-                  [ "/user/hand/left/input/view", "single" ]
+                  [
+                     "/user/hand/left/input/bumper",
+                     "single"
+                  ],
+                  [
+                     "/user/hand/left/input/view",
+                     "single"
+                  ]
                ],
                "output" : "/actions/default/in/showhide"
             },
             {
                "inputs" : [
-                  [ "/user/hand/left/input/grip", "single" ],
-                  [ "/user/hand/left/input/view", "single" ]
-               ],
-               "output" : "/actions/default/in/spacedrag"
-            },
-            {
-               "inputs" : [
-                  [ "/user/hand/right/input/bumper", "single" ],
-                  [ "/user/hand/right/input/menu", "single" ]
+                  [
+                     "/user/hand/right/input/bumper",
+                     "single"
+                  ],
+                  [
+                     "/user/hand/right/input/menu",
+                     "single"
+                  ]
                ],
                "output" : "/actions/default/in/toggledashboard"
-            },
-            {
-               "inputs" : [
-                  [ "/user/hand/right/input/grip", "single" ],
-                  [ "/user/hand/right/input/menu", "single" ]
-               ],
-               "output" : "/actions/default/in/spacerotate"
-            },
-            {
-               "inputs" : [
-                  [ "/user/hand/right/input/grip", "single" ],
-                  [ "/user/hand/right/input/menu", "double" ]
-               ],
-               "output" : "/actions/default/in/spacereset"
             }
          ],
          "haptics" : [
@@ -240,18 +231,6 @@
                "mode" : "joystick",
                "parameters" : {},
                "path" : "/user/hand/right/input/thumbstick"
-            },
-            {
-               "inputs" : {},
-               "mode" : "button",
-               "parameters" : {},
-               "path" : "/user/hand/left/input/view"
-            },
-            {
-               "inputs" : {},
-               "mode" : "button",
-               "parameters" : {},
-               "path" : "/user/hand/right/input/menu"
             }
          ]
       }

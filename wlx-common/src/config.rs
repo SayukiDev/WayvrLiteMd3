@@ -5,10 +5,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 use strum::{AsRefStr, EnumProperty, EnumString, VariantArray, VariantNames};
 use wayvr_ipc::packet_client::WvrProcessLaunchParams;
-use wgui::drawing::{self, HsvColor};
 
 use crate::{
-	astr_containers::{AStrMap, AStrSet},
+	astr_containers::AStrMap,
 	keyboard::KeyboardModel,
 	locale::{self},
 	overlays::{BackendAttribValue, ToastDisplayMethod, ToastTopic},
@@ -117,12 +116,12 @@ pub enum AltModifier {
 pub enum HandsfreePointer {
 	#[strum(props(Translation = "APP_SETTINGS.OPTION.NONE"))]
 	None,
-	#[strum(props(Translation = "APP_SETTINGS.OPTION.HMD_PINCH", Backend = "OpenXR"))]
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.HMD_PINCH", Hidden = true))]
 	#[default]
 	Hmd,
 	#[strum(props(Translation = "APP_SETTINGS.OPTION.HMD_ONLY"))]
 	HmdOnly,
-	#[strum(props(Translation = "APP_SETTINGS.OPTION.EYE_PINCH", Backend = "OpenXR"))]
+	#[strum(props(Translation = "APP_SETTINGS.OPTION.EYE_PINCH", Hidden = true))]
 	EyeTracking,
 	#[strum(props(Translation = "APP_SETTINGS.OPTION.EYE_ONLY"))]
 	EyeTrackingOnly,
@@ -143,57 +142,6 @@ impl From<HandsfreeAltTab> for HandsfreePointer {
 			HandsfreeAltTab::Hmd => HandsfreePointer::HmdOnly,
 			HandsfreeAltTab::EyeTracking => HandsfreePointer::EyeTrackingOnly,
 		}
-	}
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct ChromaKeyParams {
-	pub hsv_min: [f32; 3],
-	pub hsv_max: [f32; 3],
-	pub curve: f32,
-	pub despill: f32,
-}
-
-fn hsv_green() -> [f32; 3] {
-	[2.0 / 6.0, 1.0, 1.0]
-}
-
-impl Default for ChromaKeyParams {
-	fn default() -> Self {
-		Self {
-			hsv_min: hsv_green(),
-			hsv_max: hsv_green(),
-			curve: 0.0, // Monado will ignore chroma keying completely if this value is zero
-			despill: 0.0,
-		}
-	}
-}
-
-impl ChromaKeyParams {
-	pub fn update_hsv_range_from_rgb(&mut self, rgb_color: drawing::Color, range_h: f32, range_s: f32, range_v: f32) {
-		let hsv = HsvColor::from(rgb_color);
-		self.hsv_min[0] = hsv.h - range_h / 2.0;
-		self.hsv_min[1] = hsv.s - range_s / 2.0;
-		self.hsv_min[2] = hsv.v - range_v / 2.0;
-		self.hsv_max[0] = hsv.h + range_h / 2.0;
-		self.hsv_max[1] = hsv.s + range_s / 2.0;
-		self.hsv_max[2] = hsv.v + range_v / 2.0;
-	}
-
-	// Inverse of `update_hsv_range_from_rgb` function
-	pub fn get_rgb_and_hsv_ranges(&self) -> (drawing::Color, f32, f32, f32) {
-		(
-			HsvColor::new(
-				(self.hsv_min[0] + self.hsv_max[0]) / 2.0,
-				(self.hsv_min[1] + self.hsv_max[1]) / 2.0,
-				(self.hsv_min[2] + self.hsv_max[2]) / 2.0,
-				1.0,
-			)
-			.to_rgb(),
-			self.hsv_max[0] - self.hsv_min[0],
-			self.hsv_max[1] - self.hsv_min[1],
-			self.hsv_max[2] - self.hsv_min[2],
-		)
 	}
 }
 
@@ -282,10 +230,6 @@ const fn def_point15() -> f32 {
 	0.15
 }
 
-const fn def_osc_port() -> u16 {
-	9000
-}
-
 fn deserialize_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
 	D: Deserializer<'de>,
@@ -293,6 +237,27 @@ where
 {
 	let value = serde_json::Value::deserialize(deserializer)?;
 	Ok(T::deserialize(value).unwrap_or_default())
+}
+
+/// Skips attribute values this build does not know, so that a state file
+/// written by an older version still loads.
+fn deserialize_attribs<'de, D>(deserializer: D) -> Result<AStrMap<Vec<BackendAttribValue>>, D::Error>
+where
+	D: Deserializer<'de>,
+{
+	let raw = AStrMap::<Vec<serde_json::Value>>::deserialize(deserializer)?;
+	Ok(
+		raw
+			.into_iter()
+			.map(|(name, values)| {
+				let values = values
+					.into_iter()
+					.filter_map(|value| BackendAttribValue::deserialize(value).ok())
+					.collect();
+				(name, values)
+			})
+			.collect(),
+	)
 }
 
 fn def_timezones() -> Vec<String> {
@@ -345,7 +310,7 @@ pub struct GeneralConfig {
 	#[serde(default)]
 	pub keyboard_model: KeyboardModel,
 
-	#[serde(default)]
+	#[serde(default, deserialize_with = "deserialize_attribs")]
 	pub attribs: AStrMap<Vec<BackendAttribValue>>,
 
 	#[serde(default = "def_click_freeze_time_ms")]
@@ -390,9 +355,6 @@ pub struct GeneralConfig {
 	#[serde(default = "def_point7")]
 	pub watch_view_angle_max: f32,
 
-	#[serde(default = "def_osc_port")]
-	pub osc_out_port: u16,
-
 	#[serde(default)]
 	pub upright_screen_fix: bool,
 
@@ -407,9 +369,6 @@ pub struct GeneralConfig {
 
 	#[serde(default = "def_true")]
 	pub show_grab_help: bool,
-
-	#[serde(default)]
-	pub custom_panels: AStrSet,
 
 	#[serde(default)]
 	pub capture_method: CaptureMethod,
@@ -432,21 +391,6 @@ pub struct GeneralConfig {
 	#[serde(default = "def_true")]
 	pub block_game_input_ignore_watch: bool,
 
-	#[serde(default = "def_true")]
-	pub block_poses_on_kbd_interaction: bool,
-
-	#[serde(default = "def_one")]
-	pub space_drag_multiplier: f32,
-
-	#[serde(default)]
-	pub skybox_texture: Arc<str>,
-
-	#[serde(default = "def_true")]
-	pub use_skybox: bool,
-
-	#[serde(default = "def_true")]
-	pub use_passthrough: bool,
-
 	#[serde(default = "def_max_height")]
 	pub screen_max_height: u16,
 
@@ -455,39 +399,6 @@ pub struct GeneralConfig {
 
 	#[serde(default = "def_point3")]
 	pub pointer_lerp_factor: f32,
-
-	#[serde(default = "def_true")]
-	pub space_drag_unlocked: bool,
-
-	#[serde(default)]
-	pub space_drag_affects_world: bool,
-
-	#[serde(default)]
-	pub space_rotate_unlocked: bool,
-
-	#[serde(default)]
-	pub space_gravity_enabled: bool,
-
-	#[serde(default = "def_one")]
-	pub space_gravity_gravity: f32,
-
-	#[serde(default = "def_one")]
-	pub space_gravity_damping: f32,
-
-	#[serde(default = "def_one")]
-	pub space_gravity_fling_strength: f32,
-
-	#[serde(default = "def_one")]
-	pub space_gravity_ground_friction: f32,
-
-	#[serde(default)]
-	pub space_gravity_floor_height: f32,
-
-	#[serde(default)]
-	pub alt_click_down: Vec<String>,
-
-	#[serde(default)]
-	pub alt_click_up: Vec<String>,
 
 	#[serde(default = "def_timezones")]
 	pub timezones: Vec<String>,
@@ -515,9 +426,6 @@ pub struct GeneralConfig {
 	#[serde(default)]
 	pub last_set: u32,
 
-	#[serde(default = "def_true")]
-	pub show_username: bool,
-
 	#[serde(default)]
 	pub opaque_background: bool,
 
@@ -535,24 +443,6 @@ pub struct GeneralConfig {
 
 	#[serde(default)]
 	pub handsfree_alt_tab: HandsfreeAltTab,
-
-	#[serde(default = "def_one")]
-	pub grid_opacity: f32,
-
-	#[serde(default)]
-	pub chroma_key_params: ChromaKeyParams,
-
-	#[serde(default)]
-	pub tutorial_graduated: bool,
-
-	#[serde(default)]
-	pub whisper_model: Arc<str>,
-
-	#[serde(default)]
-	pub whisper_gpu: u32,
-
-	#[serde(default)]
-	pub whisper_recent_languages: Vec<Arc<str>>,
 
 	#[serde(default = "def_default")]
 	pub color_palette: Arc<str>,
@@ -595,7 +485,6 @@ pub enum SettingType {
 	AllowSliding,
 	BlockGameInput,
 	BlockGameInputIgnoreWatch,
-	BlockPosesOnKbdInteraction,
 	CaptureMethod,
 	ClickFreezeTimeMs,
 	Clock12h,
@@ -606,7 +495,6 @@ pub enum SettingType {
 	DoubleCursorFix,
 	EnableWatch,
 	FocusFollowsMouseMode,
-	GridOpacity,
 	HandsfreeAltTab,
 	HandsfreePointer,
 	InputCaptureMethod,
@@ -630,24 +518,11 @@ pub enum SettingType {
 	ScrollSpeed,
 	SetsOnWatch,
 	ShowGrabHelp,
-	ShowUsername,
 	SnapAngleDeg,
-	SpaceDragAffectsWorld,
-	SpaceDragMultiplier,
-	SpaceDragUnlocked,
-	SpaceGravityDamping,
-	SpaceGravityEnabled,
-	SpaceGravityFlingStrength,
-	SpaceGravityFloorHeight,
-	SpaceGravityGravity,
-	SpaceGravityGroundFriction,
-	SpaceRotateUnlocked,
 	UiAnimationSpeed,
 	UiGradientIntensity,
 	UiRoundMultiplier,
 	UprightScreenFix,
-	UsePassthrough,
-	UseSkybox,
 	WatchViewAngleMax,
 	WatchViewAngleMin,
 	XwaylandByDefault,
@@ -660,7 +535,6 @@ impl SettingType {
 			Self::AllowSliding => SettingVarRef::Bool(&mut config.allow_sliding),
 			Self::BlockGameInput => SettingVarRef::Bool(&mut config.block_game_input),
 			Self::BlockGameInputIgnoreWatch => SettingVarRef::Bool(&mut config.block_game_input_ignore_watch),
-			Self::BlockPosesOnKbdInteraction => SettingVarRef::Bool(&mut config.block_poses_on_kbd_interaction),
 			Self::Clock12h => SettingVarRef::Bool(&mut config.clock_12h),
 			Self::DoubleCursorFix => SettingVarRef::Bool(&mut config.double_cursor_fix),
 			Self::EnableWatch => SettingVarRef::Bool(&mut config.enable_watch),
@@ -677,31 +551,17 @@ impl SettingType {
 			Self::OpaqueBackground => SettingVarRef::Bool(&mut config.opaque_background),
 			Self::ScreenRenderDown => SettingVarRef::Bool(&mut config.screen_render_down),
 			Self::SetsOnWatch => SettingVarRef::Bool(&mut config.sets_on_watch),
-			Self::ShowUsername => SettingVarRef::Bool(&mut config.show_username),
-			Self::SpaceDragAffectsWorld => SettingVarRef::Bool(&mut config.space_drag_affects_world),
-			Self::SpaceDragUnlocked => SettingVarRef::Bool(&mut config.space_drag_unlocked),
-			Self::SpaceGravityEnabled => SettingVarRef::Bool(&mut config.space_gravity_enabled),
-			Self::SpaceRotateUnlocked => SettingVarRef::Bool(&mut config.space_rotate_unlocked),
 			Self::UprightScreenFix => SettingVarRef::Bool(&mut config.upright_screen_fix),
-			Self::UsePassthrough => SettingVarRef::Bool(&mut config.use_passthrough),
-			Self::UseSkybox => SettingVarRef::Bool(&mut config.use_skybox),
 			Self::XwaylandByDefault => SettingVarRef::Bool(&mut config.xwayland_by_default),
 			// F32
 			Self::DefaultCurvature => SettingVarRef::F32(&mut config.default_curvature),
 			Self::DefaultOpacity => SettingVarRef::F32(&mut config.default_opacity),
 			Self::DefaultOverlayScale => SettingVarRef::F32(&mut config.default_overlay_scale),
-			Self::GridOpacity => SettingVarRef::F32(&mut config.grid_opacity),
 			Self::LongPressDuration => SettingVarRef::F32(&mut config.long_press_duration),
 			Self::MouseSpeed => SettingVarRef::F32(&mut config.wvr_mouse_speed),
 			Self::PointerLerpFactor => SettingVarRef::F32(&mut config.pointer_lerp_factor),
 			Self::ScrollSpeed => SettingVarRef::F32(&mut config.scroll_speed),
 			Self::SnapAngleDeg => SettingVarRef::F32(&mut config.snap_angle_deg),
-			Self::SpaceDragMultiplier => SettingVarRef::F32(&mut config.space_drag_multiplier),
-			Self::SpaceGravityDamping => SettingVarRef::F32(&mut config.space_gravity_damping),
-			Self::SpaceGravityFlingStrength => SettingVarRef::F32(&mut config.space_gravity_fling_strength),
-			Self::SpaceGravityFloorHeight => SettingVarRef::F32(&mut config.space_gravity_floor_height),
-			Self::SpaceGravityGravity => SettingVarRef::F32(&mut config.space_gravity_gravity),
-			Self::SpaceGravityGroundFriction => SettingVarRef::F32(&mut config.space_gravity_ground_friction),
 			Self::UiAnimationSpeed => SettingVarRef::F32(&mut config.ui_animation_speed),
 			Self::UiGradientIntensity => SettingVarRef::F32(&mut config.ui_gradient_intensity),
 			Self::UiRoundMultiplier => SettingVarRef::F32(&mut config.ui_round_multiplier),

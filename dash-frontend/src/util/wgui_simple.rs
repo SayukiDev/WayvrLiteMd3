@@ -1,7 +1,6 @@
-use glam::{Mat4, Vec2};
+use glam::Vec2;
 use std::rc::Rc;
 use wgui::{
-	animation::{Animation, AnimationDuration, AnimationEasing},
 	assets::AssetPathRef,
 	color::WguiColorName,
 	components::{
@@ -9,12 +8,9 @@ use wgui::{
 		button::{ButtonClickCallback, ComponentButton},
 	},
 	i18n::Translation,
-	layout::{Layout, LayoutTask, WidgetID},
+	layout::{Layout, WidgetID},
 	parser::{Fetchable, ParseDocumentParams, ParserState, TemplateParams},
-	renderer_vk::{
-		text::{FontWeight, TextStyle, custom_glyph::CustomGlyphData},
-		util::centered_matrix,
-	},
+	renderer_vk::text::{TextStyle, custom_glyph::CustomGlyphData},
 	taffy::{self, prelude::length},
 	widget::{
 		ConstructEssentials,
@@ -71,26 +67,6 @@ pub fn create_label(layout: &mut Layout, id_parent: WidgetID, content: Translati
 	Ok(())
 }
 
-pub fn create_label_error(layout: &mut Layout, parent: WidgetID, content: String) -> anyhow::Result<()> {
-	let label = WidgetLabel::create(
-		&mut layout.state,
-		WidgetLabelParams {
-			content: Translation::from_raw_text(content),
-			style: TextStyle {
-				wrap: true,
-				color: Some(WguiColorName::Danger.into()),
-				weight: Some(FontWeight::Bold),
-				..Default::default()
-			},
-			..Default::default()
-		},
-	);
-
-	layout.add_child(parent, label, Default::default())?;
-
-	Ok(())
-}
-
 pub fn create_icon(
 	layout: &mut Layout,
 	id_parent: WidgetID,
@@ -120,53 +96,6 @@ pub fn create_icon(
 	)?;
 
 	Ok(widget.id)
-}
-
-pub struct CreateLoadingParams<'a> {
-	pub layout: &'a mut Layout,
-	pub parent_id: WidgetID,
-	pub with_text: bool,
-}
-
-pub fn create_loading(par: CreateLoadingParams) -> anyhow::Result<WidgetID> {
-	let doc_params = ParseDocumentParams::builtin("gui/t_loading.xml");
-	let mut parser_state = wgui::parser::parse_from_assets(&doc_params, par.layout, par.parent_id)?;
-
-	let data = parser_state.realize_template(
-		&doc_params,
-		if par.with_text {
-			"LoadingWithText"
-		} else {
-			"LoadingWithoutText"
-		},
-		par.layout,
-		par.parent_id,
-		Default::default(),
-	)?;
-
-	let id_root = data.get_widget_id("root")?;
-	let id_sprite_loading = data.get_widget_id("sprite_loading")?;
-
-	Animation::new(
-		id_sprite_loading,
-		AnimationDuration::SecondsFixed(120.0), /* spin it for 120 seconds at most */
-		AnimationEasing::Linear,
-		Box::new(move |common, data| {
-			// spin it
-			data.data.transform = centered_matrix(data.widget_boundary.size, &Mat4::from_rotation_z(data.pos * 400.0));
-			if data.pos == 1.0 {
-				// remove the spinner, do not waste energy
-				common
-					.alterables
-					.tasks
-					.push(LayoutTask::RemoveWidget(id_sprite_loading));
-			}
-			common.alterables.mark_redraw();
-		}),
-	)
-	.submit_l(par.layout);
-
-	Ok(id_root)
 }
 
 #[derive(Clone)]
@@ -245,23 +174,6 @@ pub fn mount_dropdown(par: MountDropdownParams) -> anyhow::Result<()> {
 		}
 	}));
 	Ok(())
-}
-
-pub fn create_flex_down(layout: &mut Layout, parent: WidgetID) -> anyhow::Result<WidgetID> {
-	Ok(
-		layout
-			.add_child(
-				parent,
-				WidgetDiv::create(),
-				taffy::Style {
-					flex_direction: taffy::FlexDirection::Column,
-					gap: length(4.0_f32),
-					..Default::default()
-				},
-			)?
-			.0
-			.id,
-	)
 }
 
 pub fn create_flex_right(layout: &mut Layout, parent: WidgetID) -> anyhow::Result<WidgetID> {

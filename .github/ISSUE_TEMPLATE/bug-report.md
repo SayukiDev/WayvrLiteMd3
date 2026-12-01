@@ -24,8 +24,6 @@ If this has worked before, please mention which version was last working.
 **Kernel version**: 
 
 **VR Runtime**:
-- [ ] Monado
-- [ ] WiVRn
 - [ ] ALVR
 - [ ] SteamLink
 - [ ] SteamVR (not SteamLink)

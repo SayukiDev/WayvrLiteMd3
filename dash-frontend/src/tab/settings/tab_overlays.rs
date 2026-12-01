@@ -1,22 +1,14 @@
 use chrono_tz;
-use std::{collections::HashSet, rc::Rc, sync::Arc};
-use wgui::{
-	assets::AssetPathRef,
-	components::{checkbox::ComponentCheckbox, list},
-	i18n::Translation,
-	layout::WidgetID,
-	parser::{Fetchable, TemplateParams},
-	task::Tasks,
-};
-use wlx_common::{astr_containers::AStrSetExt, config_io::get_gui_root, dash_interface::ConfigChangeKind};
+use std::{collections::HashSet, rc::Rc};
+use wgui::{assets::AssetPathRef, components::list, i18n::Translation, layout::WidgetID, task::Tasks};
+use wlx_common::dash_interface::ConfigChangeKind;
 
 use crate::{
-	frontend::{FrontendTask, FrontendTasks},
+	frontend::FrontendTasks,
 	tab::settings::{
-		self, SettingType, SettingsMountParams, SettingsTab, Task, horiz_cell,
+		self, SettingType, SettingsMountParams, SettingsTab,
 		macros::{
-			MacroParams, options_category, options_checkbox, options_dropdown, options_range_f32, options_slider,
-			options_split_horiz2,
+			options_category, options_checkbox, options_dropdown, options_range_f32, options_slider, options_split_horiz2,
 		},
 	},
 	util::{popup_manager::PopupHolder, wgui_simple},
@@ -25,7 +17,6 @@ use crate::{
 
 #[derive(Clone)]
 enum LocalTask {
-	OpenCustomizationGuide,
 	OpenKeyboardLayoutEditor,
 	OpenTimezoneSelectorRegion { idx: u8 },
 	OpenTimezoneSelectorCity { idx: u8, region: Rc<str> },
@@ -41,17 +32,12 @@ pub struct State {
 }
 
 impl SettingsTab for State {
-	fn update(&mut self, par: &mut crate::views::ViewUpdateParams, _extra: &super::UpdateExtra) -> anyhow::Result<()> {
+	fn update(&mut self, par: &mut crate::views::ViewUpdateParams) -> anyhow::Result<()> {
 		self.popup_keyboard_layout_editor.update(par)?;
 		self.popup_select_timezone.update(par)?;
 
 		for task in self.tasks.drain() {
 			match task {
-				LocalTask::OpenCustomizationGuide => {
-					self.frontend_tasks.push(FrontendTask::OpenURL(Rc::from(
-						"https://wayvr.org/docs/basics/customization/",
-					)));
-				}
 				LocalTask::OpenKeyboardLayoutEditor => {
 					self.open_keyboard_layout_editor();
 				}
@@ -176,27 +162,6 @@ impl State {
 			tz(row, 1)?;
 		}
 
-		// Custom overlays
-		{
-			let c = options_category(par.mp, c, "APP_SETTINGS.CUSTOM_OVERLAYS", "@/dashboard/magic_wand.svg")?;
-
-			wgui_simple::create_button(wgui_simple::CreateButtonParams {
-				id_parent: c,
-				layout: par.mp.layout,
-				content: Translation::from_translation_key("APP_SETTINGS.OPEN_CUSTOMIZATION_GUIDE"),
-				icon_builtin: AssetPathRef::BuiltIn("dashboard/help.svg"),
-				on_click: tasks.get_button_click_callback(LocalTask::OpenCustomizationGuide),
-			})?;
-
-			let mut panels = find_custom_panels();
-			panels.sort();
-			panels.dedup();
-
-			for panel in panels {
-				options_custom_panel_checkbox(par.mp, c, &panel)?;
-			}
-		}
-
 		// Misc
 		{
 			let c = options_category(par.mp, c, "APP_SETTINGS.MISC", "@/dashboard/settings.svg")?;
@@ -267,63 +232,4 @@ impl State {
 			}),
 		);
 	}
-}
-
-fn find_custom_panels() -> Vec<Arc<str>> {
-	let mut panels = Vec::new();
-
-	let Ok(entries) = std::fs::read_dir(get_gui_root()) else {
-		return panels;
-	};
-
-	for entry in entries.flatten() {
-		let path = entry.path();
-
-		let name = if path.is_file() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xml")) {
-			path.file_stem()
-		} else if path.is_dir() && path.join("panel.xml").is_file() {
-			path.file_name()
-		} else {
-			continue;
-		};
-
-		if let Some(name) = name.and_then(|n| n.to_str()).filter(|n| !n.starts_with('.')) {
-			panels.push(name.into());
-		}
-	}
-
-	panels
-}
-
-fn options_custom_panel_checkbox(mp: &mut MacroParams, parent: WidgetID, panel: &str) -> anyhow::Result<()> {
-	let id = mp.gen_id();
-
-	let mut params = TemplateParams::new();
-	params.insert("id", id.clone());
-	params.insert("text", panel);
-	params.insert(
-		"checked",
-		if mp.config.custom_panels.arc_get(panel) {
-			"1"
-		} else {
-			"0"
-		},
-	);
-
-	let id_cell = horiz_cell(mp.layout, parent)?;
-
-	mp.parser_state
-		.instantiate_template(mp.doc_params, "CheckBoxSetting", mp.layout, id_cell, params)?;
-
-	let checkbox = mp.parser_state.fetch_component_as::<ComponentCheckbox>(&id)?;
-	checkbox.on_toggle(Box::new({
-		let tasks = mp.tasks.clone();
-		let panel: Arc<str> = panel.into();
-		move |_common, e| {
-			tasks.push(Task::ToggleCustomPanel(panel.clone(), e.checked));
-			Ok(())
-		}
-	}));
-
-	Ok(())
 }

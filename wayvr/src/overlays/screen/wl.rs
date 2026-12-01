@@ -21,7 +21,6 @@ impl ScreenBackend {
         let capture = new_wlx_capture!(app, WlrScreencopyCapture::new(client, output.id));
         Some(Self::new_raw(
             output.name.clone(),
-            app.feats.xr_backend,
             CaptureType::ScreenCopy,
             capture,
         ))

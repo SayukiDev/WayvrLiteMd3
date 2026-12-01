@@ -6,15 +6,12 @@ use wgui::gfx::{
     cmd::{CommandBufferBuilder, WGfxClearMode},
 };
 use wlx_common::{
-    overlays::{BackendAttrib, BackendAttribValue, StereoMode},
+    overlays::{BackendAttrib, BackendAttribValue},
     windowing::Positioning,
 };
 
 use crate::{
-    backend::{
-        input::{HoverResult, PointerHit},
-        task::ModifyPanelCommand,
-    },
+    backend::input::{HoverResult, PointerHit},
     overlays::wayvr::WvrCommand,
     state::AppState,
     subsystem::hid::WheelDelta,
@@ -28,7 +25,6 @@ pub struct FrameMeta {
     #[allow(dead_code)]
     pub format: Format,
     pub clear: WGfxClearMode,
-    pub stereo: StereoMode,
 }
 
 impl Default for FrameMeta {
@@ -38,7 +34,6 @@ impl Default for FrameMeta {
             transform: Affine3A::IDENTITY,
             format: Format::R8G8B8A8_SRGB,
             clear: WGfxClearMode::default(),
-            stereo: StereoMode::default(),
         }
     }
 }
@@ -103,10 +98,6 @@ impl RenderResources {
         self.cmd_bufs.first_mut().unwrap() // first must always be populated
     }
 
-    pub fn end(self) -> anyhow::Result<GpuSubmission> {
-        self.finish(None)
-    }
-
     pub fn end_with_layout(self, layout: ImageLayout) -> anyhow::Result<GpuSubmission> {
         self.finish(Some(layout))
     }
@@ -161,10 +152,6 @@ pub enum OverlayEventData {
         name: Arc<str>,
         pos: Positioning,
         editing: bool,
-    },
-    CustomCommand {
-        element: String,
-        command: ModifyPanelCommand,
     },
     WvrCommand(WvrCommand),
     ResizeRequest([u32; 2]),

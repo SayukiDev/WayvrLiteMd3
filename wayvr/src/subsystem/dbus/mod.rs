@@ -15,7 +15,6 @@ use crate::subsystem::dbus::{
 
 mod fcitx5;
 mod notifications;
-pub mod session;
 
 pub type DbusReceiveCallback = Box<dyn FnMut(Message, &Connection) -> bool + Send>;
 pub type DbusMatchCallback = Box<dyn FnMut((), &Connection, &Message) -> bool + Send>;

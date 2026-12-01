@@ -10,7 +10,6 @@ use serde::Deserialize;
 use strum::EnumIs;
 
 use crate::{
-    backend::input,
     backend::wayvr as wvr,
     state::AppState,
     windowing::{
@@ -47,51 +46,10 @@ impl Ord for AppTask {
     }
 }
 
-pub enum InputTask {
-    Haptics {
-        device: usize,
-        haptics: input::Haptics,
-    },
-}
-
-#[cfg(feature = "openvr")]
 #[allow(dead_code)]
 pub enum OpenVrTask {
     ColorGain(ColorChannel, f32),
     ShowBindingsUI,
-}
-
-#[cfg(feature = "openxr")]
-pub enum OpenXrTask {
-    EnvironmentChanged,
-}
-
-pub enum PlayspaceTask {
-    Recenter,
-    Reset,
-    FixFloor,
-    SaveCenter,
-    ResetCenter,
-}
-
-#[derive(Debug, Clone)]
-#[allow(clippy::enum_variant_names)]
-#[allow(dead_code)]
-pub enum ModifyPanelCommand {
-    SetText(String),
-    SetColor(String),
-    SetImage(String),
-    SetVisible(bool),
-    GetValue,
-    SetValue(String),
-    SetStickyState(bool),
-}
-
-#[derive(Debug, Clone)]
-pub struct ModifyPanelTask {
-    pub overlay: String,
-    pub element: String,
-    pub command: ModifyPanelCommand,
 }
 
 #[derive(Clone, Copy)]
@@ -123,7 +81,6 @@ pub enum GlobalChange {
     RecreateKeyboard,
     RecreateWatch,
     KeyboardLayoutsChanged,
-    CustomPanel(Arc<str>),
 }
 
 pub type ModifyOverlayTask = dyn FnOnce(&mut AppState, &mut OverlayWindowConfig) + Send;
@@ -143,7 +100,6 @@ pub enum OverlayTask {
     GlobalChange(GlobalChange),
     Modify(OverlaySelector, Box<ModifyOverlayTask>),
     Spawn(OverlaySelector, SpawnPos, Box<CreateOverlayTask>),
-    ModifyPanel(ModifyPanelTask),
     Drop(OverlaySelector),
     DropImmediate(OverlaySelector),
     DropExpired(OverlayID),
@@ -163,14 +119,9 @@ pub enum SystemTask {
 #[allow(dead_code)]
 pub enum TaskType {
     Global(Box<GlobalTask>),
-    Input(InputTask),
     System(SystemTask),
     Overlay(OverlayTask),
-    Playspace(PlayspaceTask),
-    #[cfg(feature = "openvr")]
     OpenVR(OpenVrTask),
-    #[cfg(feature = "openxr")]
-    OpenXR(OpenXrTask),
 }
 
 #[derive(Deserialize, Clone, Copy)]

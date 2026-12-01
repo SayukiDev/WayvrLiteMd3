@@ -1,5 +1,6 @@
 pub mod client;
 mod comp;
+mod event_queue;
 pub mod hit_test;
 mod icon;
 mod image_importer;
@@ -10,6 +11,7 @@ mod session_protocol;
 mod time;
 pub mod window;
 
+use self::event_queue::SyncEventQueue;
 use anyhow::Context;
 use comp::Application;
 use glam::{DVec2, Vec2};
@@ -81,7 +83,6 @@ use crate::{
         },
     },
     graphics::WGfxExtras,
-    ipc::{event_queue::SyncEventQueue, ipc_server},
     overlays::{
         anchor::ALTTAB_HELP_NAME,
         drag_item::{DRAG_ITEM_NAME, create_drag_item},
@@ -152,7 +153,6 @@ pub enum WayVRTask {
     FreezeWindowState(ToplevelSurface, Arc<str>),
     RenameWindowState(Arc<str>, Arc<str>),
     ForgetWindowState(Arc<str>),
-    VisibilityChange(window::WindowHandle, bool),
     ProcessTerminationRequest(process::ProcessHandle, KillSignal),
     CloseWindowRequest(window::WindowHandle),
     DndStarted {
@@ -175,7 +175,6 @@ pub struct WvrServerState {
     pub manager: client::WayVRCompositor,
     pub wm: window::WindowManager,
     pub processes: DenseSlotMap<process::ProcessHandle, process::Process>,
-    pub dbus_address: Option<Arc<str>>,
     pub tasks: SyncEventQueue<WayVRTask>,
     ticks: u64,
     cur_modifiers: u8,
@@ -369,7 +368,6 @@ impl WvrServerState {
         Ok(Self {
             manager: client::WayVRCompositor::new(state, display, seat_keyboard, seat_pointer)?,
             processes: Default::default(),
-            dbus_address: None,
             wm: window::WindowManager::new(),
             ticks: 0,
             tasks,
@@ -393,13 +391,6 @@ impl WvrServerState {
         let Some(wvr_server) = app.wvr_server.as_mut() else {
             return Ok(());
         };
-
-        app.ipc_server.tick(&mut ipc_server::TickParams {
-            wvr_server,
-            input_state: &app.input_state,
-            signals: &app.wayvr_signals,
-            hid_wrapper: &mut app.hid_provider,
-        });
 
         // Keep launch records while wl client is attached
         let attached_processes: HashSet<_> = wvr_server
@@ -812,19 +803,6 @@ impl WvrServerState {
                 WayVRTask::ForgetWindowState(key) => {
                     app.tasks
                         .enqueue(TaskType::Overlay(OverlayTask::ClearWindowState(key)));
-                }
-                WayVRTask::VisibilityChange(window_handle, visible) => {
-                    if let Some(oid) = wvr_server.window_to_overlay.get(&window_handle) {
-                        app.tasks
-                            .enqueue(TaskType::Overlay(OverlayTask::ToggleOverlay(
-                                OverlaySelector::Id(*oid),
-                                if visible {
-                                    ToggleMode::EnsureOn
-                                } else {
-                                    ToggleMode::EnsureOff
-                                },
-                            )));
-                    }
                 }
                 WayVRTask::MinimizeRequest(client_id, toplevel) => {
                     for client in &wvr_server.manager.clients {
@@ -1766,10 +1744,6 @@ impl WvrServerState {
         self.cur_modifiers = modifiers;
     }
 
-    pub fn set_clipboard(&mut self, content: &str) {
-        self.manager.state.set_clipboard_text(content);
-    }
-
     pub fn launch_process(
         &mut self,
         params: WvrProcessLaunchParams,
@@ -1779,7 +1753,11 @@ impl WvrServerState {
             .next()
             .context("No executable for process_launch")?;
         let exec_args = argv_iter.collect::<Box<_>>();
-        let env_vec = ipc_server::gen_env_vec(&params.env);
+        let env_vec: Vec<(&str, &str)> = params
+            .env
+            .iter()
+            .filter_map(|e| e.as_str().split_once('='))
+            .collect();
 
         self.spawn_process(
             &params.name,
@@ -1860,9 +1838,6 @@ impl WvrServerState {
         // these go to env for flatpak as well
         cmd.env("WAYLAND_DISPLAY", wayland_display);
         cmd.env("DISPLAY", x11_display);
-        if let Some(address) = &self.dbus_address {
-            cmd.env("DBUS_SESSION_BUS_ADDRESS", address.as_ref());
-        }
 
         if is_flatpak {
             // need to inject --env after "run" because --env is a

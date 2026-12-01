@@ -11,12 +11,11 @@ use slotmap::Key;
 use wgui::{
     components::{button::ComponentButton, checkbox::ComponentCheckbox, slider::ComponentSlider},
     event::{CallbackDataCommon, EventCallback, StyleSetRequest},
-    i18n::Translation,
     parser::Fetchable,
     taffy::Display,
     widget::EventResult,
 };
-use wlx_common::overlays::{BackendAttrib, BackendAttribValue, MouseTransform, StereoMode};
+use wlx_common::overlays::{BackendAttrib, BackendAttribValue, MouseTransform};
 
 use crate::{
     attrib_value,
@@ -33,7 +32,6 @@ use crate::{
         mouse::new_mouse_tab_handler,
         pos::{PosTabState, new_pos_tab_handler},
         sprite_tab::SpriteTabHandler,
-        stereo::{get_stereo_full_frame_translation, new_stereo_tab_handler},
         tab::ButtonPaneTabSwitcher,
     },
     state::AppState,
@@ -49,7 +47,6 @@ mod lock;
 mod mouse;
 mod pos;
 mod sprite_tab;
-mod stereo;
 pub mod tab;
 
 enum ResizeState {
@@ -72,7 +69,6 @@ struct EditModeState {
     tabs: ButtonPaneTabSwitcher,
     lock: InteractLockHandler,
     pos: SpriteTabHandler<PosTabState>,
-    stereo: SpriteTabHandler<StereoMode>,
     mouse: SpriteTabHandler<MouseTransform>,
     resize: ResizeState,
 }
@@ -360,7 +356,6 @@ fn make_edit_panel(app: &mut AppState) -> anyhow::Result<EditModeWrapPanel> {
         tabs: ButtonPaneTabSwitcher::default(),
         lock: InteractLockHandler::default(),
         pos: SpriteTabHandler::default(),
-        stereo: SpriteTabHandler::default(),
         mouse: SpriteTabHandler::default(),
         resize: ResizeState::None,
     };
@@ -438,38 +433,6 @@ fn make_edit_panel(app: &mut AppState) -> anyhow::Result<EditModeWrapPanel> {
                             Ok(EventResult::Consumed)
                         })
                     }
-                    "::EditModeSetStereo" => {
-                        let key = args.next().unwrap().to_owned();
-                        Box::new(move |common, data, app, state| {
-                            if !test_button(data) || !test_duration(&button, app) {
-                                return Ok(EventResult::Pass);
-                            }
-
-                            let sel = OverlaySelector::Id(*state.id.borrow());
-                            let task = state.stereo.button_clicked(common, &key);
-                            app.tasks
-                                .enqueue(TaskType::Overlay(OverlayTask::Modify(sel, task)));
-                            Ok(EventResult::Consumed)
-                        })
-                    }
-                    "::EditModeSetStereoFullFrame" => {
-                        let full_frame = args.next().unwrap().parse::<bool>().unwrap();
-                        Box::new(move |_common, data, app, state| {
-                            if !test_button(data) || !test_duration(&button, app) {
-                                return Ok(EventResult::Pass);
-                            }
-
-                            let sel = OverlaySelector::Id(*state.id.borrow());
-                            app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-                                sel,
-                                Box::new(move |app, owc| {
-                                    let attrib = BackendAttribValue::StereoFullFrame(full_frame);
-                                    owc.backend.set_attrib(app, attrib);
-                                }),
-                            )));
-                            Ok(EventResult::Consumed)
-                        })
-                    }
                     "::EditModeSetMouse" => {
                         let key = args.next().unwrap().to_owned();
                         Box::new(move |common, data, app, state| {
@@ -534,29 +497,16 @@ fn make_edit_panel(app: &mut AppState) -> anyhow::Result<EditModeWrapPanel> {
     )?;
 
     panel.state.pos = new_pos_tab_handler(&mut panel)?;
-    panel.state.stereo = new_stereo_tab_handler(&mut panel)?;
     panel.state.mouse = new_mouse_tab_handler(&mut panel)?;
     panel.state.lock = InteractLockHandler::new(&mut panel)?;
-    panel.state.tabs = ButtonPaneTabSwitcher::new(
-        &mut panel,
-        &["none", "pos", "alpha", "curve", "stereo", "mouse"],
-    )?;
+    panel.state.tabs =
+        ButtonPaneTabSwitcher::new(&mut panel, &["none", "pos", "alpha", "curve", "mouse"])?;
 
     set_up_checkbox(&mut panel, "additive_box", cb_assign_additive)?;
     set_up_checkbox(&mut panel, "align_box", cb_assign_align)?;
     set_up_checkbox(&mut panel, "global_box", cb_assign_global)?;
     set_up_checkbox(&mut panel, "angle_fade_box", cb_assign_angle_fade)?;
     set_up_checkbox(&mut panel, "block_input_box", cb_assign_block_input)?;
-    set_up_checkbox(
-        &mut panel,
-        "stereo_full_frame_box",
-        cb_assign_stereo_full_frame,
-    )?;
-    set_up_checkbox(
-        &mut panel,
-        "stereo_adjust_mouse_box",
-        cb_assign_stereo_adjust_mouse,
-    )?;
     set_up_slider(&mut panel, "lerp_slider", cb_assign_lerp)?;
     set_up_slider(&mut panel, "alpha_slider", cb_assign_alpha)?;
     set_up_slider(&mut panel, "curve_slider", cb_assign_curve)?;
@@ -623,23 +573,6 @@ fn reset_panel(
     panel.state.lock.reset(&mut com, state.interactable);
     panel.state.tabs.reset(&mut com);
 
-    if let Some(stereo) = attrib_value!(
-        owc.backend.get_attrib(BackendAttrib::Stereo),
-        BackendAttribValue::Stereo
-    ) {
-        panel.state.tabs.set_tab_visible(&mut com, "stereo", true);
-        panel.state.stereo.reset(&mut com, &stereo);
-
-        // Set the checkbox label based on stereo mode
-        let translation = get_stereo_full_frame_translation(stereo);
-        let c = panel
-            .parser_state
-            .fetch_component_as::<ComponentCheckbox>("stereo_full_frame_box")?;
-        c.set_text(&mut com, Translation::from_translation_key(translation));
-    } else {
-        panel.state.tabs.set_tab_visible(&mut com, "stereo", false);
-    }
-
     if let Some(mouse) = attrib_value!(
         owc.backend.get_attrib(BackendAttrib::MouseTransform),
         BackendAttribValue::MouseTransform
@@ -648,26 +581,6 @@ fn reset_panel(
         panel.state.mouse.reset(&mut com, &mouse);
     } else {
         panel.state.tabs.set_tab_visible(&mut com, "mouse", false);
-    }
-
-    if let Some(full_frame) = attrib_value!(
-        owc.backend.get_attrib(BackendAttrib::StereoFullFrame),
-        BackendAttribValue::StereoFullFrame
-    ) {
-        let c = panel
-            .parser_state
-            .fetch_component_as::<ComponentCheckbox>("stereo_full_frame_box")?;
-        c.set_checked(&mut com, full_frame);
-    }
-
-    if let Some(adjust_mouse) = attrib_value!(
-        owc.backend.get_attrib(BackendAttrib::StereoAdjustMouse),
-        BackendAttribValue::StereoAdjustMouse
-    ) {
-        let c = panel
-            .parser_state
-            .fetch_component_as::<ComponentCheckbox>("stereo_adjust_mouse_box")?;
-        c.set_checked(&mut com, adjust_mouse);
     }
 
     let resizable = attrib_value!(
@@ -743,26 +656,6 @@ const fn cb_assign_block_input(
     block_input: bool,
 ) {
     owc.active_state.as_mut().unwrap().block_input = block_input;
-}
-
-fn cb_assign_stereo_full_frame(
-    app: &mut AppState,
-    owc: &mut OverlayWindowConfig,
-    full_frame: bool,
-) {
-    owc.dirty = true;
-    let attrib = BackendAttribValue::StereoFullFrame(full_frame);
-    owc.backend.set_attrib(app, attrib);
-}
-
-fn cb_assign_stereo_adjust_mouse(
-    app: &mut AppState,
-    owc: &mut OverlayWindowConfig,
-    adjust_mouse: bool,
-) {
-    owc.dirty = true;
-    let attrib = BackendAttribValue::StereoAdjustMouse(adjust_mouse);
-    owc.backend.set_attrib(app, attrib);
 }
 
 fn set_up_slider(

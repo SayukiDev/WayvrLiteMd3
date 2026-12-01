@@ -2,13 +2,13 @@
 
 # WayVR (previously WlxOverlay-S)
 
-A lightweight OpenXR/OpenVR overlay for Wayland and X11 desktops.
+A lightweight SteamVR (OpenVR) overlay for Wayland and X11 desktops.
+
+This build is trimmed down to desktop screens, the keyboard and apps. It runs on SteamVR only; OpenXR, Monado and WiVRn are not supported.
 
 WayVR lets you access your desktop screens while in VR, and even launch apps directly in VR.
 
 In comparison to similar overlays, WayVR aims to run alongside VR games and experiences while having as little performance impact as possible. The UI appearance and rendering techniques are kept as simple and efficient as possible, while still allowing a high degree of customizability.
-
-![Screenshot of WayVR being used as an OpenXR home environment](https://github.com/wayvr-org/wayvr/blob/guide/wayvr-readme-screenshot.webp?raw=true)
 
 ## Join the Linux VR Community
 
@@ -32,10 +32,8 @@ There are multiple ways to install WayVR:
 
 ### General Setup
 
-1. Start Monado, WiVRn or SteamVR.
+1. Start SteamVR.
 1. Run the overlay
-
-**Note:** If you are using Monado or WiVRn, no additional setup steps are required for Flatpak Steam compatibility—most people use WayVR seamlessly with Monado/WiVRn.
 
 ### SteamVR (PC) via Steam Flatpak
 
@@ -50,24 +48,6 @@ For users specifically running **SteamVR via Steam Flatpak**, follow these steps
 1. Start SteamVR.
 1. `flatpak run --command='/path/to/squashfs-root/AppRun' com.valvesoftware.Steam`
 
-### Installing on Steam Frame
-
-Steam Frame support is experimental. Please report issues.
-
-It's possible to install and run WayVR on the Steam Frame in headless mode. You will not have access to your KDE desktop, but you will be able to run applications in 3D space around you.
-
-Steps to install on Steam Frame:
-- Grab the latest aarch64 AppImage
-  - For nightly AppImages go [here](https://github.com/wayvr-org/wayvr/actions/workflows/build-appimage.yml) and select the topmost list item a ✅️
-  - The downloads will be on the bottom of the page (GitHub login required).
-- Install the AppImage using GearLever
-- Edit the desktop file in ~/.local/share/applications/wayvr.desktop
-  - Remove the "Terminal=true" line
-  - Add `--session` to the end of Exec
-- (Recommended) In Frame's SteamVR settings, set overlay quality to High.
-- Start WayVR from the taskbar (same place where you'd start Destkop)
-  - We recommend using WayVR instead of Destkop, running both at the same time will get your desktop portals tangled.
-
 ## First Start
 
 **When the screen share pop-up appears, check your notifications or the terminal and select the screens in the order it requests.**
@@ -78,13 +58,7 @@ In case screens were selected in the wrong order:
 - Pay attention to your notifications, which tell you in which order to pick the screens.
 - If notifications don't show, try starting WayVR from the terminal and look for instructions in there.
 
-**WiVRn users**: Select WayVR from the `Application` drop-down. If there's no such entry, select `Custom` and browse to your WayVR executable or AppImage.
-
-**Envision users**: Go to the Plugins menu and toggle on the WayVR plugin. If WayVR isn't in the Plugins list, or the list is empty, ensure you've installed WayVR fully, such that it appears in your Desktop Environment's application menu. If you've *downloaded* the WayVR AppImage, [Gear Lever](https://github.com/mijorus/gearlever) can *install* it, which creates the application menu entry.
-
 **SteamVR users**: WayVR no longer registers itself for auto-start, due to bugs in SteamVR. For now, you must start WayVR manually.
-
-This will show a home environment with headset passthrough enabled by default or a [customizable background](https://wayvr.org/docs/various/openxr-skybox/)!
 
 **Please continue reading the guide below.**
 
@@ -92,7 +66,7 @@ This will show a home environment with headset passthrough enabled by default or
 
 ### Working Set
 
-The working set consists of all currently selected overlays: screens, mirrors, keyboard, etc.
+The working set consists of all currently selected overlays: screens, mirrors, apps, keyboard, etc.
 
 The working set appears in front of the headset when shown, and can be re-centered by hiding and showing again.
 
@@ -156,7 +130,7 @@ The click type depends on the laser color:
 
 The keyboard sends keys to the screen or WayVR application with the most recent mouse interaction.
 
-On top of the keyboard is the taskbar, which lists WayVR apps as well as screens, mirrors and panels overlays.
+On top of the keyboard is the taskbar, which lists WayVR apps as well as screens and mirrors.
 
 Typing
 
@@ -180,7 +154,6 @@ Typing
 
 - SteamVR: Simply change the bindings from the SteamVR bindings section. 
   - If WayVR doesn't show up on the list, select any other title and then press back on the top left. (SteamVR bug)
-- Monado/WiVRn: See WayVR Dashboard → Settings → Controls.
 
 ## Customization
 
@@ -188,7 +161,6 @@ See these relevant wiki pages:
 
 - For all available config options, check [Docs: Configuration](https://wayvr.org/docs/basics/configuration/)
 - Looking to customize look & feel, or add functionality? See [Docs: Customization](https://wayvr.org/docs/basics/customization/)
-- Looking to change the OpenXR background? See [Docs: OpenXR Skybox](https://wayvr.org/docs/various/openxr-skybox/)
 
 ## Troubleshooting
 
@@ -220,11 +192,11 @@ X11 users:
 - DPI scaling is not supported and will mess with the mouse.
 - Upright screens are not supported and will mess with the mouse.
 
-### Screens or launched apps don't work when auto-started by SteamVR or WiVRn
+### Screens or launched apps don't work when auto-started by SteamVR
 
-SteamVR starts WayVR in the Steam runtime, and systemd/flatpak WiVRn can also start WayVR in a sub-optimal environment.
+SteamVR starts WayVR in the Steam runtime.
 
-The easiest fix is to start WayVR separately. It's possible to start WayVR before starting SteamVR/WiVRn by passing `--wait`:
+The easiest fix is to start WayVR separately. It's possible to start WayVR before starting SteamVR by passing `--wait`:
 - `wayvr --wait` or `/path/to/WayVR.AppImage --wait`
 
 ### X11 limitations

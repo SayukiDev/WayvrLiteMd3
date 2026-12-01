@@ -15,14 +15,6 @@
     </div>
   </template>
 
-  <template name="SettingsSplitHoriz3">
-    <div gap="8" width="100%" max_width="100%" flex_wrap="wrap" >
-      <div id="${id1}" flex_basis="10%" flex_grow="1"/>
-      <div id="${id2}" flex_basis="10%" flex_grow="1"/>
-      <div id="${id3}" flex_basis="10%" flex_grow="1"/>
-    </div>
-  </template>
-
   <template name="CheckBoxSetting">
     <CheckBox id="${id}" text="${text}" translation="${translation}" checked="${checked}" tooltip="${tooltip}" sprite_src_builtin="${sprite_src_builtin}" />
   </template>
@@ -44,34 +36,6 @@
 
   <template name="SelectOption">
     <RadioBox text="${text}" translation="${translation}" value="${value}" tooltip="${tooltip}" />
-  </template>
-
-  <!-- title, sprite, color, tooltip_str -->
-  <template name="DiagnosticsRow">
-    <div align_items="center">
-      <label text="${title}" weight="bold" min_width="140"/>
-      <Button tooltip_str="${tooltip_str}" color="background(transparent)">
-        <sprite width="24" height="24" color="${color}" src_builtin="${sprite}" parent_color="ignore"/>
-      </Button>
-    </div>
-  </template>
-
-  <!-- name, info -->
-  <template name="DiagnosticsDrmCard">
-    <GroupBox>
-      <div gap="8">
-        <sprite width="24" height="24" src_builtin="@/dashboard/gpu.svg"/>
-        <label text="${name}"/>
-      </div>
-      <label text="${info}"/>
-    </GroupBox>
-  </template>
-
-  <template name="StatRow">
-    <div flex_direction="row" justify_content="space_between" align_items="center" gap="12" width="100%">
-      <label weight="bold" translation="${translation}" />
-      <label id="${id}" weight="bold" />
-    </div>
   </template>
 
   <template name="ButtonText">
@@ -113,8 +77,6 @@
           <Tab macro="tab_style" name="hid" text="HID" sprite_src_builtin="@/dashboard/mouse.svg" />
           <Tab macro="tab_style" name="misc" translation="APP_SETTINGS.MISC" sprite_src_builtin="@/dashboard/blocks.svg" />
           <Tab macro="tab_style" name="autostart_apps" translation="APP_SETTINGS.AUTOSTART_APPS" sprite_src_builtin="@/dashboard/apps.svg" />
-          <Tab macro="tab_style" name="statistics" translation="APP_SETTINGS.STATISTICS" sprite_src_builtin="@/dashboard/barchart.svg" />
-          <Tab macro="tab_style" name="diagnostics" translation="APP_SETTINGS.DIAGNOSTICS.TITLE" sprite_src_builtin="@/dashboard/diagnostics.svg" />
           <Tab macro="tab_style" name="troubleshooting" translation="APP_SETTINGS.TROUBLESHOOTING" sprite_src_builtin="@/dashboard/cpu.svg" />
         </Tabs>
         <!-- wayvr version, filled-in at runtime -->

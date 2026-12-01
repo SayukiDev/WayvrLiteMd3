@@ -3,7 +3,7 @@ use std::{rc::Rc, time::Duration};
 use crate::{
     app_misc,
     gui::{
-        panel::{GuiPanel, NewGuiPanelParams, apply_custom_command},
+        panel::{GuiPanel, NewGuiPanelParams},
         timer::GuiTimer,
     },
     overlays::keyboard::{ChildWidget, alt_modifier_to_key},
@@ -60,12 +60,6 @@ pub(super) fn create_keyboard_panel(
     layout: &layout::Layout,
 ) -> anyhow::Result<GuiPanel<KeyboardState>> {
     let mut params = NewGuiPanelParams::default();
-    params
-        .extra_vars
-        .insert("openvr", bool_to_rc_str(app.feats.xr_backend.is_open_vr()));
-    params
-        .extra_vars
-        .insert("not_passthru", bool_to_rc_str(!app.feats.passthru));
     params.extra_vars.insert(
         "not_wayland",
         bool_to_rc_str(!app.feats.desktop_backend.is_wayland()),
@@ -262,7 +256,6 @@ pub(super) fn create_keyboard_panel(
     }
 
     panel.on_notify = Some(Box::new({
-        let name = "kbd";
         move |panel, app, event_data| {
             let doc_params = doc_params(panel.doc_extra.as_ref());
             let mut elems_changed = panel.state.overlay_list.on_notify(
@@ -279,39 +272,29 @@ pub(super) fn create_keyboard_panel(
                 &doc_params,
             )?;
 
-            match event_data {
-                OverlayEventData::SettingsChanged => {
-                    panel.state.alt_modifier =
-                        alt_modifier_to_key(app.session.config.keyboard_middle_click_mode);
+            if matches!(event_data, OverlayEventData::SettingsChanged) {
+                panel.state.alt_modifier =
+                    alt_modifier_to_key(app.session.config.keyboard_middle_click_mode);
 
-                    if app.session.config.clock_12h != panel.state.clock_12h {
-                        panel.state.clock_12h = app.session.config.clock_12h;
+                if app.session.config.clock_12h != panel.state.clock_12h {
+                    panel.state.clock_12h = app.session.config.clock_12h;
 
-                        if let Ok(clock_root) = panel
-                            .parser_state
-                            .get_widget_id("clock_root")
-                            .log_warn("keyboard.xml may be out of date")
-                        {
-                            panel.layout.remove_children(clock_root);
-                            panel.parser_state.instantiate_template(
-                                &doc_params,
-                                "Clock",
-                                &mut panel.layout,
-                                clock_root,
-                                Default::default(),
-                            )?;
-                            elems_changed = true;
-                        }
+                    if let Ok(clock_root) = panel
+                        .parser_state
+                        .get_widget_id("clock_root")
+                        .log_warn("keyboard.xml may be out of date")
+                    {
+                        panel.layout.remove_children(clock_root);
+                        panel.parser_state.instantiate_template(
+                            &doc_params,
+                            "Clock",
+                            &mut panel.layout,
+                            clock_root,
+                            Default::default(),
+                        )?;
+                        elems_changed = true;
                     }
                 }
-
-                OverlayEventData::CustomCommand { element, command } => {
-                    if let Err(e) = apply_custom_command(panel, app, &element, &command) {
-                        log::warn!("Could not apply {command:?} on {name}/{element}: {e:?}");
-                    }
-                }
-
-                _ => {}
             }
 
             if elems_changed {

@@ -1,11 +1,6 @@
 pub mod input;
-pub mod playspace_common;
 
-#[cfg(feature = "openvr")]
 pub mod openvr;
-
-#[cfg(feature = "openxr")]
-pub mod openxr;
 
 pub mod wayvr;
 
@@ -21,9 +16,6 @@ use wlx_common::config::GeneralConfig;
 pub enum BackendError {
     #[error("backend not supported")]
     NotSupported,
-    #[cfg(feature = "openxr")]
-    #[error("OpenXR Error: {0:?}")]
-    OpenXrError(#[from] ::openxr::sys::Result),
     #[error("Shutdown")]
     #[allow(dead_code)]
     Shutdown,
@@ -38,6 +30,5 @@ pub struct RunParams {
     pub wgui_globals: WguiGlobals,
     pub config: GeneralConfig,
     pub no_audio: bool,
-    pub session: bool,
     pub capture_input: bool,
 }

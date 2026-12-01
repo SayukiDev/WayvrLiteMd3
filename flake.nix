@@ -52,7 +52,6 @@
               pkgs.pkg-config
               pkgs.rustPlatform.bindgenHook
               pkgs.autoPatchelfHook
-              # for whisper
               pkgs.cmake
               pkgs.shaderc
             ];
@@ -61,7 +60,6 @@
               pkgs.udev
               pkgs.libinput
 
-              # for whisper
               pkgs.vulkan-headers
             ];
 
@@ -100,17 +98,14 @@
               # unfortunately duplicated from the Nixpkgs recipe, but IDK a more graceful
               # way to do this.
               LD_LIBRARY_PATH = lib.makeLibraryPath [
-                # X dependencies are dlopen'd at runtime by uidev
                 pkgs.libx11
                 pkgs.libxext
                 pkgs.libxrandr
                 pkgs.libxcb
                 pkgs.libxkbcommon
                 pkgs.openssl
-                pkgs.openxr-loader
                 pkgs.pipewire
 
-                # only dlopen'd at runtime by uidev
                 pkgs.libxcursor
                 pkgs.libxi
                 pkgs.wayland

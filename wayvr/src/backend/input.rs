@@ -1,4 +1,3 @@
-use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -7,11 +6,10 @@ use glam::{Affine3A, Quat, Vec2, Vec3A};
 use idmap_derive::IntegerId;
 use smallvec::{SmallVec, smallvec};
 use strum::{AsRefStr, EnumIs};
-use wayvr_ipc::packet_client::{HandsfreeAction, HandsfreeParams};
 use wlx_common::common::LeftRight;
 use wlx_common::windowing::{OverlayWindowState, Positioning};
 
-use crate::backend::task::{InputTask, OverlayTask};
+use crate::backend::task::OverlayTask;
 use crate::overlays::anchor::{ANCHOR_NAME, GRAB_HELP_NAME};
 use crate::overlays::watch::WATCH_NAME;
 use crate::state::{AppSession, AppState};
@@ -73,7 +71,6 @@ pub struct InputState {
     pub devices: Vec<TrackedDevice>,
     pub handsfree_state: PointerState,
     pub picking_focus: FocusPickState,
-    processes: Vec<Child>,
     disable_lerp_until: Instant,
     pub head_yaw_total: f64,
     head_last_yaw: Option<f64>,
@@ -94,7 +91,6 @@ impl InputState {
             eye_gaze: None,
             pointers: [Pointer::new(0), Pointer::new(1)],
             devices: Vec::new(),
-            processes: Vec::new(),
             handsfree_state: PointerState::default(),
             picking_focus: FocusPickState::None,
             disable_lerp_until: Instant::now(),
@@ -102,14 +98,6 @@ impl InputState {
             head_last_yaw: None,
             head: HeadInput::default(),
         }
-    }
-
-    pub fn just_pressed(&self, action: impl Fn(&PointerState) -> bool) -> bool {
-        self.pointers
-            .iter()
-            .map(|p| (&p.now, &p.before))
-            .chain(std::iter::once((&self.head.now, &self.head.before)))
-            .any(|(now, before)| action(now) && !action(before))
     }
 
     pub fn should_disable_lerp(&self) -> bool {
@@ -157,59 +145,13 @@ impl InputState {
         self.head_last_yaw = Some(yaw);
     }
 
-    pub fn apply_handsfree_action(&mut self, params: HandsfreeParams) {
-        const fn set_true(v: &mut bool) {
-            *v = true;
-        }
-        const fn set_false(v: &mut bool) {
-            *v = false;
-        }
-        const fn toggle(v: &mut bool) {
-            *v = !*v;
-        }
-
-        let (action, apply) = match params {
-            HandsfreeParams::SetMode(_) => {
-                return;
-            }
-            HandsfreeParams::Press(action) => (action, set_true as fn(&mut bool)),
-            HandsfreeParams::Release(action) => (action, set_false as fn(&mut bool)),
-            HandsfreeParams::Toggle(action) => (action, toggle as fn(&mut bool)),
-            HandsfreeParams::Scroll(val) => {
-                self.handsfree_state.scroll_y = val;
-                return;
-            }
-        };
-
-        match action {
-            HandsfreeAction::Click => apply(&mut self.handsfree_state.click),
-            HandsfreeAction::RightModifier => apply(&mut self.handsfree_state.click_modifier_right),
-            HandsfreeAction::MiddleModifier => {
-                apply(&mut self.handsfree_state.click_modifier_middle);
-            }
-            HandsfreeAction::Grab => apply(&mut self.handsfree_state.grab),
-        }
-    }
-
-    pub fn handle_task(&mut self, task: InputTask) {
-        match task {
-            InputTask::Haptics { device, haptics } => {
-                if let Some(pointer) = self.pointers.get_mut(device) {
-                    pointer.pending_haptics = Some(haptics);
-                } else {
-                    log::warn!("Can't trigger haptics on non-existing device: {device}");
-                }
-            }
-        }
-    }
-
     pub const fn pre_update(&mut self) {
         self.pointers[0].before = self.pointers[0].now;
         self.pointers[1].before = self.pointers[1].now;
         self.head.before = self.head.now;
     }
 
-    pub fn post_update(&mut self, session: &AppSession) {
+    pub fn post_update(&mut self, _session: &AppSession) {
         self.update_head_rot();
 
         for hand in &mut self.pointers {
@@ -258,24 +200,6 @@ impl InputState {
                     _ => {}
                 }
             }
-
-            if hand.now.alt_click != hand.before.alt_click {
-                // Reap previous processes
-                self.processes
-                    .retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
-
-                let mut args = if hand.now.alt_click {
-                    session.config.alt_click_down.iter()
-                } else {
-                    session.config.alt_click_up.iter()
-                };
-
-                if let Some(program) = args.next()
-                    && let Ok(child) = Command::new(program).args(args).spawn()
-                {
-                    self.processes.push(child);
-                }
-            }
         }
     }
 }
@@ -292,9 +216,6 @@ fn debug_print_hand(hand: &Pointer) {
         if hand.now.grab_float != hand.before.grab_float {
             log::debug!("Hand {}: grab {}", hand.idx, hand.now.grab);
         }
-        if hand.now.alt_click != hand.before.alt_click {
-            log::debug!("Hand {}: alt_click {}", hand.idx, hand.now.alt_click);
-        }
         if hand.now.show_hide != hand.before.show_hide {
             log::debug!("Hand {}: show_hide {}", hand.idx, hand.now.show_hide);
         }
@@ -304,15 +225,6 @@ fn debug_print_hand(hand: &Pointer) {
                 hand.idx,
                 hand.now.toggle_dashboard
             );
-        }
-        if hand.now.space_drag != hand.before.space_drag {
-            log::debug!("Hand {}: space_drag {}", hand.idx, hand.now.space_drag);
-        }
-        if hand.now.space_rotate != hand.before.space_rotate {
-            log::debug!("Hand {}: space_rotate {}", hand.idx, hand.now.space_rotate);
-        }
-        if hand.now.space_reset != hand.before.space_reset {
-            log::debug!("Hand {}: space_reset {}", hand.idx, hand.now.space_reset);
         }
         if hand.now.click_modifier_right != hand.before.click_modifier_right {
             log::debug!(
@@ -337,8 +249,6 @@ pub struct InteractionState {
     pub clicked_id: Option<OverlayID>,
     pub hovered_id: Option<OverlayID>,
     pub should_block_input: bool,
-    pub should_block_poses: bool,
-    pub kbd_block_activated: bool,
 }
 
 impl Default for InteractionState {
@@ -349,8 +259,6 @@ impl Default for InteractionState {
             clicked_id: None,
             hovered_id: None,
             should_block_input: false,
-            should_block_poses: false,
-            kbd_block_activated: false,
         }
     }
 }
@@ -362,7 +270,6 @@ pub struct Pointer {
     pub now: PointerState,
     pub before: PointerState,
     pub last_click: Instant,
-    pub pending_haptics: Option<Haptics>,
     pub(super) interaction: InteractionState,
     pub tracked: bool,
     pub handsfree: bool,
@@ -380,7 +287,6 @@ impl Pointer {
             now: PointerState::default(),
             before: PointerState::default(),
             last_click: Instant::now(),
-            pending_haptics: None,
             interaction: InteractionState::default(),
             tracked: false,
             handsfree: false,
@@ -404,17 +310,11 @@ pub struct PointerState {
     pub click: bool,
     pub grab: bool,
     pub grab_float: bool,
-    pub alt_click: bool,
     pub show_hide: bool,
     pub toggle_dashboard: bool,
-    pub space_drag: bool,
-    pub space_rotate: bool,
-    pub space_reset: bool,
     pub click_modifier_right: bool,
     pub click_modifier_middle: bool,
     pub move_mouse: bool,
-    pub volume_up: bool,
-    pub volume_down: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -551,13 +451,10 @@ where
     O: Default,
 {
     let mut pointer = &mut app.input_state.pointers[idx];
-    let pending_haptics = pointer.pending_haptics.take();
 
     if !pointer.tracked {
         pointer.interaction.should_block_input = false;
-        pointer.interaction.should_block_poses = false;
-        pointer.interaction.kbd_block_activated = false;
-        return (None, pending_haptics); // no hit
+        return (None, None); // no hit
     }
 
     // already grabbing, ignore everything else
@@ -568,7 +465,7 @@ where
             log::warn!("Grabbed overlay {:?} does not exist", grab_data.grabbed_id);
             pointer.interaction.grabbed = None;
         }
-        return (None, pending_haptics);
+        return (None, None);
     }
 
     let hovered_id = pointer.interaction.hovered_id.take();
@@ -577,7 +474,7 @@ where
             wvr_server.clear_dnd_focus(idx);
         }
         handle_no_hit(idx, hovered_id, overlays, app);
-        return (None, pending_haptics); // no hit
+        return (None, None); // no hit
     };
 
     let hit_is_wayvr = overlays
@@ -612,7 +509,7 @@ where
 
     let Some(hovered) = overlays.mut_by_id(hit.overlay) else {
         log::warn!("Hit overlay {:?} does not exist", hit.overlay);
-        return (None, pending_haptics); // no hit
+        return (None, None); // no hit
     };
     pointer = &mut app.input_state.pointers[idx];
     pointer.interaction.hovered_id = Some(hit.overlay);
@@ -632,14 +529,8 @@ where
         pointer.interaction.should_block_input = state.block_input
             && (hovered.config.name.as_ref() != WATCH_NAME
                 || !app.session.config.block_game_input_ignore_watch);
-
-        pointer.interaction.should_block_poses = state.block_input
-            && app.session.config.block_poses_on_kbd_interaction
-            && hovered.config.category == OverlayCategory::Keyboard
-            && pointer.interaction.kbd_block_activated;
     } else {
         pointer.interaction.should_block_input = false;
-        pointer.interaction.should_block_poses = false;
     }
 
     #[cfg(debug_assertions)]
@@ -680,9 +571,6 @@ where
     let pointer = &mut app.input_state.pointers[hit.pointer];
     if pointer.now.click && !pointer.before.click {
         pointer.interaction.clicked_id = Some(hit.overlay);
-        if hovered.config.category == OverlayCategory::Keyboard {
-            pointer.interaction.kbd_block_activated = true;
-        }
         update_focus(app, hovered.config.input_focus);
         hovered.config.backend.on_pointer(app, &hit, true);
     } else if !pointer.now.click && pointer.before.click {
@@ -696,7 +584,7 @@ where
         }
     }
 
-    (Some((hit, raw_hit)), haptics.or(pending_haptics))
+    (Some((hit, raw_hit)), haptics)
 }
 
 fn handle_no_hit<O>(
@@ -718,8 +606,6 @@ fn handle_no_hit<O>(
 
     let pointer = &mut app.input_state.pointers[pointer_idx];
     pointer.interaction.should_block_input = false;
-    pointer.interaction.should_block_poses = false;
-    pointer.interaction.kbd_block_activated = false;
 
     // in case click released while not aiming at anything
     // send release event to overlay that was originally clicked

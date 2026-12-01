@@ -1,8 +1,8 @@
 use crate::{
     gui::{
         panel::{
-            GuiPanel, NewGuiPanelParams, apply_custom_command, device_list::DeviceList,
-            overlay_list::OverlayList, set_list::SetList,
+            GuiPanel, NewGuiPanelParams, device_list::DeviceList, overlay_list::OverlayList,
+            set_list::SetList,
         },
         timer::GuiTimer,
     },
@@ -57,7 +57,6 @@ pub fn create_watch(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig> {
     sets_or_overlays(&mut panel, app);
 
     panel.on_notify = Some(Box::new({
-        let name = WATCH_NAME;
         move |panel, app, event_data| {
             let mut elems_changed = panel.state.overlay_list.on_notify(
                 &mut panel.layout,
@@ -108,13 +107,6 @@ pub fn create_watch(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig> {
                             Default::default(),
                         )?;
 
-                        elems_changed = true;
-                    }
-                }
-                OverlayEventData::CustomCommand { element, command } => {
-                    if let Err(e) = apply_custom_command(panel, app, &element, &command) {
-                        log::warn!("Could not apply {command:?} on {name}/{element}: {e:?}");
-                    } else {
                         elems_changed = true;
                     }
                 }

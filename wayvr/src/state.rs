@@ -22,34 +22,21 @@ use wlx_common::{
     overlays::{ToastDisplayMethod, ToastTopic},
 };
 
-#[cfg(feature = "openxr")]
-use crate::backend;
 use crate::backend::wayvr::WvrServerState;
 use wlx_common::dash_interface::InterfaceFeats;
 
 use crate::subsystem::notifications::{NotificationEvent, NotificationManager};
-#[cfg(feature = "osc")]
-use crate::subsystem::osc::OscSender;
-
-use crate::overlays::osd::OsdState;
-#[cfg(feature = "whisper")]
-use crate::subsystem::whisper_stt::WhisperStt;
 use crate::{
     backend::{input::InputState, task::TaskContainer},
     graphics::WGfxExtras,
-    ipc::{event_queue::SyncEventQueue, ipc_server, signal::WayVRSignal},
     overlays::toast::{ToastQueue, toast_close, toast_tick},
-    subsystem::{
-        dbus::{DbusConnector, session::XdgDesktopSession},
-        input::HidWrapper,
-    },
+    subsystem::{dbus::DbusConnector, input::HidWrapper},
 };
 
 pub struct AppState {
     pub session: AppSession,
     pub tasks: TaskContainer,
     pub toast_queue: ToastQueue,
-    pub osd: OsdState,
 
     pub gfx: Arc<WGfx>,
     pub gfx_extras: WGfxExtras,
@@ -75,22 +62,9 @@ pub struct AppState {
 
     pub feats: InterfaceFeats,
 
-    pub ipc_server: ipc_server::WayVRServer,
-    pub wayvr_signals: SyncEventQueue<WayVRSignal>,
-
     pub desktop_finder: DesktopFinder,
 
-    #[cfg(feature = "osc")]
-    pub osc_sender: Option<OscSender>,
-
     pub wvr_server: Option<WvrServerState>,
-    pub _desktop_session: Option<XdgDesktopSession>,
-
-    #[cfg(feature = "whisper")]
-    pub whisper_sst: Option<WhisperStt>,
-
-    #[cfg(feature = "openxr")]
-    pub monado_state: Option<backend::openxr::monado_state::MonadoState>,
 
     #[cfg(feature = "pipewire")]
     pub screencast_manager: Option<ScreenCastManager>,
@@ -110,8 +84,6 @@ impl AppState {
         let mut tasks = TaskContainer::new();
 
         let session = AppSession::load(params.config);
-        let wvr_signals = SyncEventQueue::new();
-
         let mut wvr_server = {
             let mut maybe_wvr =
                 WvrServerState::new(&gfx_extras, &session.config, params.capture_input)
@@ -123,31 +95,9 @@ impl AppState {
             maybe_wvr
         };
 
-        let dbus_session = if params.session
-            && let Some(wvr) = &wvr_server
-        {
-            let wayland_display = wvr.manager.wayland_env.wayland_display_num_string();
-            let display = wvr.manager.wayland_env.display_num_string();
-            XdgDesktopSession::new(&wayland_display, &display)
-                .log_err("Could not initialize WayVR D-Bus session")
-                .ok()
-                .flatten()
-        } else {
-            None
-        };
-
-        let dbus = dbus_session
-            .as_ref()
-            .map_or_default(|session| DbusConnector::new(session.bus_address().clone()));
-
-        if let (Some(wvr), Some(dbus_session)) = (&mut wvr_server, &dbus_session) {
-            wvr.dbus_address = Some(dbus_session.bus_address().clone());
-        }
+        let dbus = DbusConnector::default();
 
         let (hid_provider, mut hid_error) = HidWrapper::new(session.config.input_emulation_method);
-
-        #[cfg(feature = "osc")]
-        let osc_sender = crate::subsystem::osc::OscSender::new(session.config.osc_out_port).ok();
 
         let wgui_shared = WSharedContext::new(gfx_extras.gfx_pool.clone())?;
 
@@ -170,14 +120,6 @@ impl AppState {
             audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
                 "sound/toast.mp3",
                 include_bytes!("res/toast.mp3"),
-            ))?,
-        )?;
-
-        audio.register_sample(
-            "fix_floor",
-            audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
-                "sound/fix_floor.mp3",
-                include_bytes!("res/fix_floor.mp3"),
             ))?,
         )?;
 
@@ -205,8 +147,6 @@ impl AppState {
             gradient_intensity: session.config.ui_gradient_intensity,
         };
 
-        let ipc_server = ipc_server::WayVRServer::new()?;
-
         let mut desktop_finder = DesktopFinder::new(params.wgui_globals.i18n().get_locale());
         desktop_finder.refresh();
 
@@ -220,15 +160,9 @@ impl AppState {
 
         let executor = wlx_common::async_executor::create_local();
 
-        #[cfg(feature = "whisper")]
-        {
-            feats.whisper = true;
-        }
-
         let mut app_state = Self {
             tasks,
             toast_queue: ToastQueue::default(),
-            osd: Default::default(),
             gfx,
             gfx_extras,
             hid_provider,
@@ -243,21 +177,10 @@ impl AppState {
             executor,
             dbus,
             feats,
-            ipc_server,
-            wayvr_signals: wvr_signals,
             desktop_finder,
             notifications: NotificationManager::new(),
 
-            #[cfg(feature = "osc")]
-            osc_sender,
-
             wvr_server,
-            _desktop_session: dbus_session,
-            #[cfg(feature = "whisper")]
-            whisper_sst: None,
-
-            #[cfg(feature = "openxr")]
-            monado_state: None,
 
             #[cfg(feature = "pipewire")]
             screencast_manager,
@@ -275,25 +198,6 @@ impl AppState {
     pub fn late_init(&mut self) {
         self.notifications.run_dbus(&mut self.dbus);
         self.notifications.run_udp();
-
-        #[cfg(feature = "openxr")]
-        if self.feats.xr_backend.is_open_xr() {
-            use crate::backend::openxr::monado_state::MonadoState;
-
-            log::debug!("Connecting to Monado IPC");
-            self.monado_state = None; // stop connection first
-
-            match MonadoState::new() {
-                Ok(m) => {
-                    self.monado_state = Some(m);
-                    self.feats.monado = true;
-                }
-                Err(e) => {
-                    log::error!("Will not use libmonado: {e:?}");
-                    self.feats.monado = false;
-                }
-            }
-        }
     }
 
     pub fn tick(&mut self) {
@@ -311,18 +215,6 @@ impl AppState {
 
         if let Some(id) = toast_tick(self, self.delta_time) {
             self.notifications.notification_closed(id, 1);
-        }
-
-        #[cfg(feature = "whisper")]
-        {
-            if self
-                .whisper_sst
-                .as_ref()
-                .is_some_and(WhisperStt::should_unload)
-            {
-                log::info!("Unloading Whisper model due to timeout");
-                self.whisper_sst = None;
-            }
         }
     }
 }
@@ -400,23 +292,4 @@ pub fn load_pw_token_config() -> anyhow::Result<PwTokenMap> {
     let yaml = std::fs::read_to_string(get_pw_token_path())?;
     let conf: TokenConf = serde_yaml::from_str(yaml.as_str())?;
     Ok(conf.pw_tokens)
-}
-
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
-pub struct PlayspaceState {
-    pub openvr_space_center: Affine3A,
-    pub openxr_space_center: Affine3A,
-}
-
-pub fn load_playspace_state() -> anyhow::Result<PlayspaceState> {
-    let json = std::fs::read_to_string(config_io::get_config_file_path("playspace.json5"))?;
-    let state: PlayspaceState = serde_json5::from_str(json.as_str())?;
-    Ok(state)
-}
-
-pub fn save_playspace_state(state: &PlayspaceState) -> anyhow::Result<()> {
-    let json = serde_json5::to_string(state)?;
-    std::fs::write(config_io::get_config_file_path("playspace.json5"), json)?;
-    Ok(())
 }

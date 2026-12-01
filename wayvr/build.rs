@@ -5,12 +5,10 @@ use std::{path::PathBuf, process::Command};
 const SHADERS: &[(&str, ShaderKind)] = &[
     ("quad.vert", ShaderKind::Vertex),
     ("color.frag", ShaderKind::Fragment),
-    ("grid.frag", ShaderKind::Fragment),
     ("screen.frag", ShaderKind::Fragment),
     ("simple.frag", ShaderKind::Fragment),
     ("wayland.frag", ShaderKind::Fragment),
     ("srgb.frag", ShaderKind::Fragment),
-    ("sky.frag", ShaderKind::Fragment),
 ];
 
 fn main() {

@@ -1,17 +1,5 @@
 {
 	"EDIT_MODE": {
-		"STEREO_3D_MODE": {
-			"TITLE": "Modo Estéreo 3D",
-			"SPLIT_LEFT_RIGHT": "IZQ→DER",
-			"SPLIT_RIGHT_LEFT": "DERECHA→IZQUIERDA",
-			"SPLIT_TOP_BOTTOM": "ARRIBA→ABAJO",
-			"SPLIT_BOTTOM_TOP": "ABAJO→ARRIBA",
-			"FULL_FRAME": "3D completo",
-			"FULL_FRAME_SBS": "Full-SBS",
-			"FULL_FRAME_TAB": "Full-TAB",
-			"FULL_FRAME_BAT": "Full-BAT",
-			"ADJUST_MOUSE": "Ajustar ratón"
-		},
 		"MOUSE": {
 			"TITLE": "Correcciones del ratón",
 			"WRONG_SCREEN_SELECTION_HELP": "Si el cursor se mueve en una pantalla completamente diferente,\nes probable que las pantallas se hayan seleccionado incorrectamente. Consulta el archivo readme.",
@@ -80,16 +68,12 @@
 		"FORCE_CLOSE_APP": "Forzar cierre de aplicación",
 		"HANDSFREE": {
 			"EYE_ONLY": "Láser ocular",
-			"EYE_TRACKING": "Vista + pinza",
-			"HMD": "HMD + pellizco",
 			"HMD_ONLY": "Láser del HMD",
 			"NONE": "Desactivado",
 			"TITLE": "Modo manos libres"
 		},
-		"RELOAD_FROM_DISK": "Recargar XML desde el disco",
 		"RESET_POSITION": "Reiniciar posición",
-		"TOGGLE_VISIBILITY": "Alternar visibilidad",
-		"ADD_PASSTHRU": "Añadir nueva ventana de passthrough"
+		"TOGGLE_VISIBILITY": "Alternar visibilidad"
 	},
 	"DEFAULT": "Por defecto",
 	"DISABLED": "Desactivado",
@@ -136,12 +120,10 @@
 		"DEFAULT_TITLE": "Notificación",
 		"EMPTY_SET": "¡Set vacío!",
 		"ERROR": "Error",
-		"FIXING_FLOOR_IN_X_SECS": "Ajustando suelo en {SECONDS} segundo(s)...",
 		"LAST_EXISTING_SET": "Este es el último set existente.",
 		"LETS_ADD_OVERLAYS": "¡Añade algunos overlays desde la barra de tareas!",
 		"MAXIMUM_SETS_REACHED": "Número máximo de sets alcanzado.",
 		"NO_SET_SELECTED": "No hay ningún set seleccionado.",
-		"ONE_CONTROLLER_ON_FLOOR": "¡Coloca un controlador en el suelo!",
 		"NO_KEYMAPS_CONFIGURED": "Sin distribuciones de teclado configuradas",
 		"NO_KEYMAPS_CONFIGURED_HELP": "¡Consulta wayvr.org para configurar tus diseños de teclado!",
 		"STEAMVR_DASH_TITLE": "Panel de SteamVR abierto",
@@ -154,31 +136,12 @@
 		"CLEANUP_MIRRORS": "Eliminar espejos que\nno sean visibles",
 		"DASHBOARD": "Panel de control",
 		"EDIT_MODE": "Modo edición",
-		"FIX_FLOOR": "Ajustar nivel del suelo",
 		"LONG_PRESS_TO_DELETE_SET": "Mantén presionado para borrar",
-		"RECENTER": "Recentrar espacio de juego",
 		"SWITCH_TO_SET": "Cambiar a set",
 		"TOGGLE_FOR_CURRENT_SET": "Alternar set actual"
 	},
-	"WHISPER": {
-		"TRANSCRIBE": "Mantén presionado para transcribir texto",
-		"PASTE": "Copiar transcripción al portapapeles",
-		"PASTE_AND_GO": "Copiar transcripción y enviar Ctrl-V a la aplicación enfocada",
-		"SEND_OSC": "Enviar transcripción al chat OSC",
-		"UNLOAD_AND_CLOSE": "Descargar modelo y cerrar",
-		"MODEL_NOT_DOWNLOADED": "¡El dictado por voz no está configurado!",
-		"DOWNLOAD_GUIDANCE": "¡Configura el dictado en Ajustes > Funciones!",
-		"INITIAL_TEXT": "Mantén pulsado el botón del micro para empezar a transcribir...",
-		"INIT_ERROR": "Error al iniciar el motor Whisper",
-		"ENTER_KEY": "Tecla Enter",
-		"LANGUAGE": "Idioma de transcripción",
-		"AUTO": "Auto"
-	},
 	"NOTIFICATION": {
-		"NOT_RUNNING_XR_VR": "Asegúrate de que Monado, WiVRn o SteamVR estén ejecutándose.",
-		"NOT_RUNNING_VR": "Asegúrate de que Monado, WiVRn o SteamVR estén ejecutándose.",
-		"NOT_RUNNING_XR": "Asegúrate de que Monado o WiVRn se estén ejecutando.",
-		"INVALID_ARGS": "Revisa tus argumentos de lanzamiento.",
+		"NOT_RUNNING_VR": "Asegúrate de que SteamVR esté ejecutándose.",
 		"COUD_NOT_CONNECT_TO_VR_RUNTIME": "No se pudo conectar al entorno de ejecución de VR.",
 		"SELECT_SCREEN_CAST_FOR": "Seleccionar transmisión de pantalla para la pantalla {DISPLAY}",
 		"CANNOT_CAPTURE_KBD_MOUSE": "¡No se pudo inicializar la captura de teclado/ratón!\nComprueba que tu usuario esté en el grupo 'input'.",

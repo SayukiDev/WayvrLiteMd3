@@ -7,10 +7,6 @@ license = "GPL-3.0-only"
 authors = ["galister", "oo8dev"]
 repository = "https://github.com/wlx-team/wayvr"
 
-[features]
-default = ["monado"]
-monado = []
-
 [dependencies]
 wayvr-ipc = { path = "../wayvr-ipc", default-features = false }
 wgui = { path = "../wgui/" }
@@ -28,9 +24,5 @@ serde_json.workspace = true
 shell-words.workspace = true
 smol = { workspace = true }
 strum.workspace = true
-uuid.workspace = true
 xdg.workspace = true
 
-keyvalues-parser = "0.2.4"
-rand = "0.10.2"
-ureq = "3.3.0"

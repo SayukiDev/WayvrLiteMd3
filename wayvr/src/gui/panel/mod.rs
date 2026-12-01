@@ -1,50 +1,33 @@
 use super::timer::GuiTimer;
 use crate::{
     app_misc,
-    backend::{
-        input::{Haptics, HoverResult, PointerHit, PointerMode},
-        task::{ModifyPanelCommand, OverlayTask, SpawnPos, TaskType},
-    },
-    overlays::custom::create_custom,
+    backend::input::{Haptics, HoverResult, PointerHit, PointerMode},
     state::AppState,
     subsystem::hid::WheelDelta,
-    windowing::{
-        OverlaySelector,
-        backend::{
-            FrameMeta, OverlayBackend, OverlayEventData, OverlayLifetimeUpdate, RenderResources,
-            ShouldRender, ui_transform,
-        },
-        window::OverlayCategory,
+    windowing::backend::{
+        FrameMeta, OverlayBackend, OverlayEventData, OverlayLifetimeUpdate, RenderResources,
+        ShouldRender, ui_transform,
     },
 };
-use anyhow::Context;
 use button::setup_custom_button;
 use glam::{Affine2, Vec2, vec2};
 use idmap::IdMap;
 use label::setup_custom_label;
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc};
 use wgui::{
     assets::{AssetPathRc, AssetPathRef},
-    components::{
-        button::ComponentButton, checkbox::ComponentCheckbox, radio_group::ComponentRadioGroup,
-        slider::ComponentSlider,
-    },
-    drawing,
+    components::button::ComponentButton,
     event::{
         DeviceBitmask, Event as WguiEvent, EventCallback, EventListenerID, EventListenerKind,
         InternalStateChangeEvent, MouseButtonEvent, MouseButtonIndex, MouseLeaveEvent,
         MouseMotionEvent, MouseWheelEvent,
     },
     gfx::cmd::WGfxClearMode,
-    i18n::Translation,
     layout::{Layout, LayoutParams, LayoutTask, LayoutUpdateParams, WidgetID},
     parser::{self, CustomAttribsInfoOwned, Fetchable, ParseDocumentExtra, ParserState},
     rcstrmap::RcStrMap,
-    renderer::{context::Context as WguiContext, text::custom_glyph::CustomGlyphData},
-    widget::{
-        EventResult, image::WidgetImage, label::WidgetLabel, rectangle::WidgetRectangle,
-        sprite::WidgetSprite,
-    },
+    renderer::context::Context as WguiContext,
+    widget::{EventResult, label::WidgetLabel},
     windowing::context_menu::{self, ContextMenu},
 };
 use wlx_common::overlays::{BackendAttrib, BackendAttribValue};
@@ -277,14 +260,6 @@ impl<S: 'static> GuiPanel<S> {
         callback: EventCallback<AppState, S>,
     ) -> Option<EventListenerID> {
         self.layout.add_event_listener(widget_id, kind, callback)
-    }
-
-    pub fn context_menu_handle(&self) -> Rc<RefCell<ContextMenu>> {
-        self.context_menu.clone()
-    }
-
-    pub fn context_menu_custom_attribs(&self) -> parser::OnCustomAttribsFunc {
-        self.on_custom_attrib_inner.clone()
     }
 }
 
@@ -530,140 +505,4 @@ fn log_cmd_invalid_arg(
         "{:?}: <{tag_name}> \"{attrib}\": \"{command}\" has invalid argument: {arg}",
         parser_state.xml_path.get_path().display()
     );
-}
-
-pub fn custom_overlay_reload(app: &mut AppState, name: Arc<str>) {
-    app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-        OverlaySelector::Name(name),
-        Box::new(|app, owc| {
-            if !matches!(owc.category, OverlayCategory::Panel) {
-                return;
-            }
-            let name = owc.name.clone();
-            app.tasks
-                .enqueue(TaskType::Overlay(OverlayTask::Drop(OverlaySelector::Name(
-                    name.clone(),
-                ))));
-            app.tasks.enqueue(TaskType::Overlay(OverlayTask::Spawn(
-                OverlaySelector::Name(owc.name.clone()),
-                SpawnPos::Spread,
-                Box::new(move |app| {
-                    if let Some(mut owc) = create_custom(app, name) {
-                        owc.show_on_spawn = true;
-                        Some(owc)
-                    } else {
-                        None
-                    }
-                }),
-            )));
-        }),
-    )));
-}
-
-pub fn apply_custom_command<T>(
-    panel: &mut GuiPanel<T>,
-    app: &mut AppState,
-    element: &str,
-    command: &ModifyPanelCommand,
-) -> anyhow::Result<()> {
-    let mut com = panel.layout.common();
-
-    match command {
-        ModifyPanelCommand::SetText(text) => {
-            if let Ok(mut label) = panel
-                .parser_state
-                .fetch_widget_as::<WidgetLabel>(com.state, element)
-            {
-                label.set_text(&mut com, Translation::from_raw_text(text.as_str()));
-            } else if let Ok(button) = panel
-                .parser_state
-                .fetch_component_as::<ComponentButton>(element)
-            {
-                button.set_text(&mut com, Translation::from_raw_text(text.as_str()));
-            } else {
-                anyhow::bail!("No <label> or <Button> with such id.");
-            }
-        }
-        ModifyPanelCommand::SetImage(path) => {
-            if let Ok(pair) = panel.parser_state.fetch_widget(com.state, element) {
-                let data = CustomGlyphData::from_assets(
-                    &app.wgui_globals,
-                    wgui::assets::AssetPathRef::File(path),
-                )
-                .context("Could not load content from supplied path.")?;
-
-                if let Some(mut sprite) = pair.widget.get_as::<WidgetSprite>() {
-                    sprite.set_content(com.alterables, Some(data));
-                } else if let Some(mut image) = pair.widget.get_as::<WidgetImage>() {
-                    image.set_content(com.alterables, Some(data));
-                } else {
-                    anyhow::bail!("No <sprite> or <image> with such id.");
-                }
-            } else {
-                anyhow::bail!("No <sprite> or <image> with such id.");
-            }
-        }
-        ModifyPanelCommand::SetColor(color) => {
-            let color = drawing::Color::from_hex(color)
-                .context("Invalid color format, must be a html hex color!")?;
-
-            if let Ok(pair) = panel.parser_state.fetch_widget(com.state, element) {
-                if let Some(mut rect) = pair.widget.get_as::<WidgetRectangle>() {
-                    rect.set_color(&mut com, color.into());
-                } else if let Some(mut label) = pair.widget.get_as::<WidgetLabel>() {
-                    label.set_color(&mut com, color.into(), true);
-                } else if let Some(mut sprite) = pair.widget.get_as::<WidgetSprite>() {
-                    sprite.set_color(&mut com, color.into());
-                } else {
-                    anyhow::bail!("No <rectangle> or <label> or <sprite> with such id.");
-                }
-            } else {
-                anyhow::bail!("No <rectangle> or <label> or <sprite> with such id.");
-            }
-        }
-        ModifyPanelCommand::SetVisible(visible) => {
-            let wid = panel
-                .parser_state
-                .get_widget_id(element)
-                .context("No widget with such id.")?;
-            com.alterables.set_widget_visible(wid, *visible);
-            com.alterables.mark_redraw();
-        }
-        ModifyPanelCommand::SetValue(value_str) => {
-            if let Ok(cb) = panel
-                .parser_state
-                .fetch_component_as::<ComponentCheckbox>(element)
-            {
-                let value_b = match value_str.to_lowercase().as_str() {
-                    "0" | "false" => false,
-                    "1" | "true" => true,
-                    _ => anyhow::bail!(
-                        "Not a valid bool. Supported values: '0', '1', 'false', 'true'"
-                    ),
-                };
-                cb.set_checked(&mut com, value_b);
-            } else if let Ok(slider) = panel
-                .parser_state
-                .fetch_component_as::<ComponentSlider>(element)
-            {
-                let value_f32 = value_str.parse::<f32>().context("Not a valid number")?;
-                slider.set_value_primary(&mut com, value_f32);
-            } else if let Ok(radio) = panel
-                .parser_state
-                .fetch_component_as::<ComponentRadioGroup>(element)
-            {
-                radio.set_value(&mut com, value_str)?;
-            }
-        }
-        ModifyPanelCommand::GetValue => todo!(),
-        ModifyPanelCommand::SetStickyState(sticky_down) => {
-            let button = panel
-                .parser_state
-                .fetch_component_as::<ComponentButton>(element)
-                .context("No <Button> with such id.")?;
-            button.set_sticky_state(&mut com, *sticky_down);
-        }
-    }
-
-    Ok(())
 }

@@ -20,7 +20,6 @@
 	"BAR": {
 		"ADD_MIRROR": "Add a new mirror overlay",
 		"ADD_NEW_SET": "Add new set",
-		"ADD_PASSTHRU": "Add new pass-through cutout",
 		"CLOSE_APP": "Close app",
 		"CLOSE_OVERLAY": "Close overlay",
 		"DELETE_CURRENT_SET": "Delete current set",
@@ -28,13 +27,10 @@
 		"FORCE_CLOSE_APP": "Force close app",
 		"HANDSFREE": {
 			"EYE_ONLY": "Eye laser",
-			"EYE_TRACKING": "Eye + pinch",
-			"HMD": "HMD + pinch",
 			"HMD_ONLY": "HMD laser",
 			"NONE": "Off",
 			"TITLE": "Hands-free mode"
 		},
-		"RELOAD_FROM_DISK": "Reload XML from disk",
 		"RESET_POSITION": "Reset position",
 		"TOGGLE_VISIBILITY": "Toggle visibility"
 	},
@@ -80,19 +76,7 @@
 		"POS_STATIC": "Static: Not part of any set, no recenter.",
 		"POSITIONING": "Positioning",
 		"RESIZE_PRESS_AND_DRAG": "Resize (press & drag)",
-		"RESIZE_CORNER": "Drag to resize",
-		"STEREO_3D_MODE": {
-			"ADJUST_MOUSE": "Adjust mouse",
-			"FULL_FRAME": "Full 3D",
-			"FULL_FRAME_BAT": "Full-BAT",
-			"FULL_FRAME_SBS": "Full-SBS",
-			"FULL_FRAME_TAB": "Full-TAB",
-			"SPLIT_BOTTOM_TOP": "BOTTOM→TOP",
-			"SPLIT_LEFT_RIGHT": "LEFT→RIGHT",
-			"SPLIT_RIGHT_LEFT": "RIGHT→LEFT",
-			"SPLIT_TOP_BOTTOM": "TOP→BOTTOM",
-			"TITLE": "3D Stereo Mode"
-		}
+		"RESIZE_CORNER": "Drag to resize"
 	},
 	"ALTTAB": {
 		"RELEASE_TO_FOCUS": "Aim at an app and release Super to focus that app.",
@@ -140,46 +124,25 @@
 		"DEFAULT_TITLE": "Notification",
 		"EMPTY_SET": "Empty set!",
 		"ERROR": "Error",
-		"FIXING_FLOOR_IN_X_SECS": "Fixing floor in {SECONDS} second(s)...",
 		"LAST_EXISTING_SET": "This is the last existing set.",
 		"LETS_ADD_OVERLAYS": "Let's add some overlays from the taskbar!",
 		"MAXIMUM_SETS_REACHED": "Maximum number of sets reached.",
 		"NO_KEYMAPS_CONFIGURED": "No keyboard layouts configured",
 		"NO_KEYMAPS_CONFIGURED_HELP": "Check the wayvr.org on how to set up your keyboard layouts!",
-		"NO_SET_SELECTED": "No set is selected.",
-		"ONE_CONTROLLER_ON_FLOOR": "Place one controller on the floor!"
+		"NO_SET_SELECTED": "No set is selected."
 	},
 	"WATCH": {
 		"ADD_NEW_SET": "Add a new set",
 		"CLEANUP_MIRRORS": "Remove mirrors that are\nnot currently visible",
 		"DASHBOARD": "Dashboard",
 		"EDIT_MODE": "Edit Mode",
-		"FIX_FLOOR": "Fix floor level",
 		"LONG_PRESS_TO_DELETE_SET": "Hold to delete",
-		"RECENTER": "Recenter playspace",
 		"SWITCH_TO_SET": "Switch to set",
 		"TOGGLE_FOR_CURRENT_SET": "Toggle for current set"
 	},
-	"WHISPER": {
-		"TRANSCRIBE": "Press and hold to transcribe text",
-		"PASTE": "Copy transcription to clipboard",
-		"PASTE_AND_GO": "Copy transcription and send Ctrl-V to focused app",
-		"SEND_OSC": "Send transcription to OSC chatbox",
-		"UNLOAD_AND_CLOSE": "Unload model and close",
-		"MODEL_NOT_DOWNLOADED": "Speech-to-text not set up!",
-		"DOWNLOAD_GUIDANCE": "Set up speech-to-text under settings, features!",
-		"INITIAL_TEXT": "Press and hold the mic button to start transcribing...",
-		"INIT_ERROR": "Error while starting Whisper engine",
-		"ENTER_KEY": "Enter key",
-		"LANGUAGE": "Transcription language",
-		"AUTO": "Auto"
-	},
 	"NOTIFICATION": {
 		"COUD_NOT_CONNECT_TO_VR_RUNTIME": "Could not connect to VR runtime.",
-		"NOT_RUNNING_XR_VR": "Make sure that Monado, WiVRn or SteamVR is running.",
-		"NOT_RUNNING_VR": "Make sure that Monado, WiVRn or SteamVR is running.",
-		"NOT_RUNNING_XR": "Make sure that Monado or WiVRn is running.",
-		"INVALID_ARGS": "Check your launch arguments.",
+		"NOT_RUNNING_VR": "Make sure that SteamVR is running.",
 		"SELECT_SCREEN_CAST_FOR": "Select screen cast for display {DISPLAY}",
 		"CANNOT_CAPTURE_KBD_MOUSE": "Could not initialize keyboard/mouse capture!\nCheck that your user is in the 'input' group.",
 		"WE_ARE_GRABBING": "WayVR has your keyboard and mouse!\nPress Super+Z to release."

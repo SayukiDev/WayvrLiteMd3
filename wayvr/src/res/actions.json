@@ -21,11 +21,6 @@
       "requirement": "mandatory"
     },
     {
-      "name": "/actions/default/in/AltClick",
-      "type": "boolean",
-      "requirement": "optional"
-    },
-    {
       "name": "/actions/default/in/ClickModifierRight",
       "type": "boolean",
       "requirement": "optional"
@@ -42,21 +37,6 @@
     },
     {
       "name": "/actions/default/in/ToggleDashboard",
-      "type": "boolean",
-      "requirement": "optional"
-    },
-    {
-      "name": "/actions/default/in/SpaceDrag",
-      "type": "boolean",
-      "requirement": "optional"
-    },
-    {
-      "name": "/actions/default/in/SpaceRotate",
-      "type": "boolean",
-      "requirement": "optional"
-    },
-    {
-      "name": "/actions/default/in/SpaceReset",
       "type": "boolean",
       "requirement": "optional"
     },

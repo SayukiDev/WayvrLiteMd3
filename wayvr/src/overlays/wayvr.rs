@@ -33,7 +33,7 @@ use wgui::{
 };
 use wlx_capture::frame::{MouseMeta, Transform};
 use wlx_common::{
-    overlays::{BackendAttrib, BackendAttribValue, StereoMode},
+    overlays::{BackendAttrib, BackendAttribValue},
     windowing::{OverlayWindowState, Positioning},
 };
 
@@ -236,9 +236,6 @@ pub struct WvrWindowBackend {
     mouse: Option<MouseMeta>,
     cursor_revision: Option<CursorSurface>,
     cursor_status: CursorImageStatus,
-    stereo: Option<StereoMode>,
-    stereo_full_frame: bool,
-    stereo_adjust_mouse: bool,
     cur_image: Option<Arc<ImageView>>,
     panel: GuiPanel<WindowHandle>,
     inner_extent: [u32; 2],
@@ -348,13 +345,6 @@ impl WvrWindowBackend {
             mouse: None,
             cursor_revision: None,
             cursor_status: CursorImageStatus::default_named(),
-            stereo: app
-                .feats
-                .xr_backend
-                .is_open_xr()
-                .then_some(StereoMode::None),
-            stereo_full_frame: false,
-            stereo_adjust_mouse: false,
             cur_image: None,
             inner_extent: [0, 0],
             window_size: None,
@@ -428,7 +418,7 @@ impl WvrWindowBackend {
 
         self.interaction_transform = Some(ui_transform(meta.extent));
 
-        let (mut scale, mut translation) = if self.server_side_decorations {
+        let (scale, translation) = if self.server_side_decorations {
             (
                 vec2(
                     ((meta.extent[0] + BORDER_SIZE * 2) as f32) / meta.extent[0] as f32,
@@ -442,22 +432,6 @@ impl WvrWindowBackend {
         } else {
             (vec2(1.0, 1.0), vec2(0.0, 0.0))
         };
-
-        if self.stereo_adjust_mouse
-            && let Some(stereo) = self.stereo
-        {
-            match stereo {
-                StereoMode::LeftRight | StereoMode::RightLeft => {
-                    scale.x *= 0.5;
-                    translation.x *= 0.5;
-                }
-                StereoMode::TopBottom | StereoMode::BottomTop => {
-                    scale.y *= 0.5;
-                    translation.y *= 0.5;
-                }
-                _ => {}
-            }
-        }
 
         self.mouse_transform = Affine2::from_scale_angle_translation(scale, 0.0, translation);
         self.uv_range = translation[0]..=(1.0 - translation[0]);
@@ -755,24 +729,8 @@ impl OverlayBackend for WvrWindowBackend {
             extent: [surface_size.w.max(1) as u32, surface_size.h.max(1) as u32],
             format: surf.image.format(),
             clear: WGfxClearMode::Clear([0.0, 0.0, 0.0, 0.0]),
-            stereo: self.stereo.unwrap_or(StereoMode::None),
             ..Default::default()
         };
-
-        if let Some(stereo) = self.stereo {
-            // Apply stereo full frame logic
-            if self.stereo_full_frame {
-                match stereo {
-                    StereoMode::LeftRight | StereoMode::RightLeft => {
-                        meta.extent[0] /= 2;
-                    }
-                    StereoMode::TopBottom | StereoMode::BottomTop => {
-                        meta.extent[1] /= 2;
-                    }
-                    _ => {}
-                }
-            }
-        }
 
         let inner_extent = meta.extent;
         let committed_window_extent = window_geometry.map_or_else(
@@ -807,7 +765,6 @@ impl OverlayBackend for WvrWindowBackend {
             let pipeline = ScreenPipeline::new_wayland(
                 &meta,
                 app,
-                self.stereo.unwrap_or(StereoMode::None),
                 content_offset,
                 Transform::Normal,
                 self.source_has_alpha,
@@ -1324,14 +1281,7 @@ impl OverlayBackend for WvrWindowBackend {
 
     fn get_attrib(&self, attrib: BackendAttrib) -> Option<BackendAttribValue> {
         match attrib {
-            BackendAttrib::Stereo => self.stereo.map(BackendAttribValue::Stereo),
             BackendAttrib::Icon => Some(BackendAttribValue::Icon(self.icon.clone())),
-            BackendAttrib::StereoFullFrame => {
-                Some(BackendAttribValue::StereoFullFrame(self.stereo_full_frame))
-            }
-            BackendAttrib::StereoAdjustMouse => Some(BackendAttribValue::StereoAdjustMouse(
-                self.stereo_adjust_mouse,
-            )),
             BackendAttrib::Resizable => Some(BackendAttribValue::Resizable(self.resizable)),
             BackendAttrib::WindowSize => self.window_size.map(BackendAttribValue::WindowSize),
 
@@ -1340,36 +1290,6 @@ impl OverlayBackend for WvrWindowBackend {
     }
     fn set_attrib(&mut self, app: &mut AppState, value: BackendAttribValue) -> bool {
         match value {
-            BackendAttribValue::Stereo(new) => {
-                if let Some(stereo) = self.stereo.as_mut() {
-                    log::debug!("{}: stereo: {stereo:?} → {new:?}", self.title);
-                    *stereo = new;
-                    if let Some(meta) = self.meta {
-                        let _ = self.apply_extent(app, &meta);
-                    }
-                    if let Some(pipeline) = self.pipeline.as_mut() {
-                        pipeline.ensure_stereo(new);
-                    }
-                    true
-                } else {
-                    false
-                }
-            }
-            BackendAttribValue::StereoFullFrame(new) => {
-                self.stereo_full_frame = new;
-                true
-            }
-            BackendAttribValue::StereoAdjustMouse(new) => {
-                self.stereo_adjust_mouse = new;
-                if let Some(meta) = self.meta.take() {
-                    let _ = self.apply_extent(app, &meta);
-                    self.meta = Some(meta);
-                }
-                if let Some(pipeline) = self.pipeline.as_mut() {
-                    pipeline.set_stereo_adjust_mouse(new);
-                }
-                true
-            }
             BackendAttribValue::WindowSize(new_size) => {
                 let wvr_server = app.wvr_server.as_mut().unwrap();
                 let Some(win) = wvr_server.wm.windows.get_mut(self.window) else {

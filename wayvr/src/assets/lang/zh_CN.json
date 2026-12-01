@@ -1,17 +1,5 @@
 {
 	"EDIT_MODE": {
-		"STEREO_3D_MODE": {
-			"SPLIT_BOTTOM_TOP": "下→上",
-			"SPLIT_LEFT_RIGHT": "左→右",
-			"SPLIT_RIGHT_LEFT": "右→左",
-			"SPLIT_TOP_BOTTOM": "上→下",
-			"TITLE": "3D 立体模式",
-			"FULL_FRAME": "完整 3D",
-			"FULL_FRAME_SBS": "完整左右 (Full-SBS)",
-			"FULL_FRAME_TAB": "完整上下 (Full-TAB)",
-			"FULL_FRAME_BAT": "完整下上 (Full-BAT)",
-			"ADJUST_MOUSE": "调整鼠标"
-		},
 		"MOUSE": {
 			"TITLE": "鼠标修复",
 			"WRONG_SCREEN_SELECTION_HELP": "如果光标在完全不同的屏幕上移动，\n可能是屏幕选择错误。请参阅 readme。",
@@ -80,16 +68,12 @@
 		"FORCE_CLOSE_APP": "强制关闭应用",
 		"HANDSFREE": {
 			"EYE_ONLY": "眼球射线",
-			"EYE_TRACKING": "眼动 + 捏合",
-			"HMD": "头显 + 捏合",
 			"HMD_ONLY": "头显射线",
 			"NONE": "关闭",
 			"TITLE": "免手操模式"
 		},
-		"RELOAD_FROM_DISK": "从磁盘重新加载 XML",
 		"RESET_POSITION": "重置位置",
-		"TOGGLE_VISIBILITY": "切换显示状态",
-		"ADD_PASSTHRU": "添加新的透视窗口"
+		"TOGGLE_VISIBILITY": "切换显示状态"
 	},
 	"DEFAULT": "默认",
 	"DISABLED": "禁用",
@@ -136,12 +120,10 @@
 		"DEFAULT_TITLE": "通知",
 		"EMPTY_SET": "套装为空！",
 		"ERROR": "错误",
-		"FIXING_FLOOR_IN_X_SECS": "将在 {SECONDS} 秒后修正地面高度...",
 		"LAST_EXISTING_SET": "这是最后一个现有的套装。",
 		"LETS_ADD_OVERLAYS": "快从任务栏添加一些叠加层吧！",
 		"MAXIMUM_SETS_REACHED": "已达到最大套装数量。",
 		"NO_SET_SELECTED": "未选择套装。",
-		"ONE_CONTROLLER_ON_FLOOR": "将一只控制器放在地面上！",
 		"NO_KEYMAPS_CONFIGURED": "尚未配置键盘布局",
 		"NO_KEYMAPS_CONFIGURED_HELP": "请访问 wayvr.org 了解如何设置键盘布局！",
 		"STEAMVR_DASH_TITLE": "SteamVR 控制面板已开启",
@@ -154,31 +136,12 @@
 		"CLEANUP_MIRRORS": "移除当前\n不可见的镜像",
 		"DASHBOARD": "控制面板",
 		"EDIT_MODE": "编辑模式",
-		"FIX_FLOOR": "固定地面高度",
 		"LONG_PRESS_TO_DELETE_SET": "长按以删除",
-		"RECENTER": "重新中心化活动范围",
 		"SWITCH_TO_SET": "切换至套装",
 		"TOGGLE_FOR_CURRENT_SET": "切换当前集合"
 	},
-	"WHISPER": {
-		"TRANSCRIBE": "按住以转写文本",
-		"PASTE": "将转写文本复制到剪贴板",
-		"PASTE_AND_GO": "复制转写文本并向当前聚焦的应用发送 Ctrl-V",
-		"SEND_OSC": "将转写文本发送至 OSC 聊天框",
-		"UNLOAD_AND_CLOSE": "卸载模型并关闭",
-		"MODEL_NOT_DOWNLOADED": "语音转文字尚未设置！",
-		"DOWNLOAD_GUIDANCE": "请在“设置”的“功能”选项卡中配置语音转文本！",
-		"INITIAL_TEXT": "按住麦克风按钮开始转写...",
-		"INIT_ERROR": "启动 Whisper 引擎时出错",
-		"ENTER_KEY": "回车键",
-		"LANGUAGE": "转录语言",
-		"AUTO": "自动"
-	},
 	"NOTIFICATION": {
-		"NOT_RUNNING_XR_VR": "请确保 Monado、WiVRn 或 SteamVR 正在运行。",
-		"NOT_RUNNING_VR": "请确保 Monado、WiVRn 或 SteamVR 正在运行。",
-		"NOT_RUNNING_XR": "请确保 Monado 或 WiVRn 正在运行。",
-		"INVALID_ARGS": "检查你的启动参数。",
+		"NOT_RUNNING_VR": "请确保 SteamVR 正在运行。",
 		"COUD_NOT_CONNECT_TO_VR_RUNTIME": "无法连接到 VR 运行时。",
 		"SELECT_SCREEN_CAST_FOR": "为显示器 {DISPLAY} 选择屏幕投射",
 		"CANNOT_CAPTURE_KBD_MOUSE": "无法初始化键盘/鼠标捕获！\n请检查您的用户是否在 'input' 组中。",
