@@ -6,10 +6,8 @@ use std::{
 };
 
 use glam::Vec2;
-use wgui::{
-    event::CallbackDataCommon, i18n::Translation, log::LogErr, parser::Fetchable,
-    rcstrmap::RcStrMap, widget::label::WidgetLabel,
-};
+use gpui::SharedString;
+use wgui::{i18n::Translation, log::LogErr};
 use wlx_capture::{
     WlxCapture,
     pipewire::{ScreenCastParams, ScreenCastRequestId, ScreenCastResult, capture::PipewireCapture},
@@ -22,7 +20,6 @@ use wlx_capture::xshm::XshmScreen;
 
 use crate::{
     backend::task::{OverlayTask, TaskType},
-    gui::panel::{GuiPanel, NewGuiPanelParams},
     overlays::{
         screen::{
             backend::CaptureType,
@@ -31,10 +28,11 @@ use crate::{
         toast::Toast,
     },
     state::{AppState, save_pw_token_config},
-    windowing::{
-        OverlaySelector,
-        backend::{DummyBackend, OverlayBackend},
+    ui::{
+        panel::{Sizing, UiPanel},
+        views::screencast::{SCREENCAST_SCALE, SCREENCAST_SIZE, ScreencastStatus, ScreencastView},
     },
+    windowing::{OverlaySelector, backend::OverlayBackend},
 };
 
 use super::{backend::ScreenBackend, capture::new_wlx_capture};
@@ -47,17 +45,17 @@ pub(super) type ScreenCastFinalizeFn = fn(
     &mut AppState,
 ) -> Box<dyn OverlayBackend>;
 
-pub struct ScreenCastPanelState {
+/// Stands in for a screen until its screen cast has been granted, and
+/// shows how far the request has come.
+pub struct ScreenCastBackend {
+    panel: UiPanel<ScreencastView>,
     name: Arc<str>,
     description: Arc<str>,
     logical_pos: Vec2,
     logical_size: Vec2,
+    /// The request to make. Taken when the overlay is initialized.
     params: Option<ScreenCastParams>,
     finalize_fn: ScreenCastFinalizeFn,
-}
-
-pub struct ScreenCastBackend {
-    panel: GuiPanel<ScreenCastPanelState>,
 }
 
 impl ScreenCastBackend {
@@ -167,51 +165,57 @@ impl ScreenCastBackend {
             anyhow::bail!("xdg-desktop-portal screencasts not supported");
         }
 
-        let panel_params = NewGuiPanelParams {
-            extra_vars: RcStrMap::from([
-                ("name", name.as_ref()),
-                ("description", description.as_ref()),
-            ]),
-            ..Default::default()
-        };
+        let mut panel =
+            UiPanel::with_scale(Sizing::Fixed(SCREENCAST_SIZE), SCREENCAST_SCALE, |_, _| {
+                ScreencastView {
+                    name: SharedString::from(name.to_string()),
+                    description: SharedString::from(description.to_string()),
+                    status: None,
+                }
+            })?;
+        panel.tick(app)?;
 
-        let state = ScreenCastPanelState {
+        Ok(Self {
+            panel,
             name,
             description,
             logical_pos,
             logical_size,
             params: Some(params),
             finalize_fn,
-        };
+        })
+    }
 
-        let mut panel =
-            GuiPanel::new_from_template(app, "gui/screencast.xml", state, panel_params)?;
-
-        panel.update_layout(app)?;
-
-        Ok(Self { panel })
+    /// Shows how far the request has come.
+    fn set_status(&self, status: ScreencastStatus) {
+        self.panel.update(|view, cx| {
+            if view.status != Some(status) {
+                view.status = Some(status);
+                cx.notify();
+            }
+        });
     }
 }
 
 impl OverlayBackend for ScreenCastBackend {
     fn init(&mut self, app: &mut AppState) -> anyhow::Result<()> {
-        if let Some(params) = self.panel.state.params.take()
+        if let Some(params) = self.params.take()
             && let Some(screencast_manager) = app.screencast_manager.as_mut()
         {
             let request_id = screencast_manager.request(params)?;
             check(
                 CheckParams {
-                    name: self.panel.state.name.clone(),
-                    description: self.panel.state.description.clone(),
-                    logical_pos: self.panel.state.logical_pos,
-                    logical_size: self.panel.state.logical_size,
+                    name: self.name.clone(),
+                    description: self.description.clone(),
+                    logical_pos: self.logical_pos,
+                    logical_size: self.logical_size,
                     user_wait: 0,
                     notify_id: None,
                     request_id,
                     last_result: None,
                     app,
                 },
-                self.panel.state.finalize_fn,
+                self.finalize_fn,
             );
         }
 
@@ -290,6 +294,29 @@ impl OverlayBackend for ScreenCastBackend {
     }
 }
 
+/// The key a display's restore token is saved under. The portal only accepts
+/// a token from the application it gave it to, and which application that is
+/// can depend on how this process was started.
+fn token_key(app: &AppState, display: &str) -> Arc<str> {
+    let context = app
+        .screencast_manager
+        .as_ref()
+        .map_or("", |manager| manager.app_context());
+    format!("{display}@{context}").into()
+}
+
+/// The saved restore token for a display, if there is one that the portal
+/// will accept from this process.
+pub fn find_token(app: &AppState, display: &str) -> Option<Rc<str>> {
+    let tokens = &app.session.pw_tokens;
+    let token = tokens
+        .arc_get(&token_key(app, display))
+        // saved by a version that did not tell applications apart
+        .or_else(|| tokens.arc_get(display))?;
+    log::info!("Found existing Pipewire token for display {display}");
+    Some(token.as_str().into())
+}
+
 struct CheckParams<'a> {
     name: Arc<str>,
     description: Arc<str>,
@@ -322,12 +349,13 @@ fn check(mut par: CheckParams, finalize_fn: ScreenCastFinalizeFn) {
                 }
 
                 let pw_tokens_copy = par.app.session.pw_tokens.clone();
+                let key = token_key(par.app, &par.name);
                 if let Some(restore_token) = pw_result.restore_token.as_ref()
                     && par
                         .app
                         .session
                         .pw_tokens
-                        .arc_set(par.name.clone(), restore_token.clone())
+                        .arc_set(key, restore_token.clone())
                 {
                     log::info!("Adding Pipewire token for {}", par.name);
                 }
@@ -381,7 +409,7 @@ fn check(mut par: CheckParams, finalize_fn: ScreenCastFinalizeFn) {
                     .last_result
                     .is_none_or(|last_result| last_result != new_result)
                 {
-                    update_status_hack(&par.name, &par.description, &new_result, par.app);
+                    update_status(&par.name, &new_result, par.app);
                 }
 
                 par.app.tasks.enqueue_at(
@@ -414,7 +442,7 @@ fn check(mut par: CheckParams, finalize_fn: ScreenCastFinalizeFn) {
                     let _ = par.app.dbus.notify_close(id);
                 }
 
-                update_status_hack(&par.name, &par.description, &new_result, par.app);
+                update_status(&par.name, &new_result, par.app);
 
                 log::warn!("Failed to create mirror due to PipeWire error: {e:?}");
                 Toast::new(
@@ -430,50 +458,22 @@ fn check(mut par: CheckParams, finalize_fn: ScreenCastFinalizeFn) {
     }
 }
 
-fn update_status_hack(
-    name: &Arc<str>,
-    description: &Arc<str>,
-    result: &ScreenCastResult,
-    app: &mut AppState,
-) {
-    let message = match result {
-        ScreenCastResult::Queued => "SCREENCAST.QUEUED",
-        ScreenCastResult::WaitingForUser => {
-            if description.is_empty() {
-                "SCREENCAST.WAITING_FOR_USER"
-            } else {
-                "SCREENCAST.WAITING_FOR_USER_DESC"
-            }
-        }
-        ScreenCastResult::Failed(_) => "SCREENCAST.FAIL",
-        _ => "SCREENCAST.PENDING", // Ok is technically never visible
+/// Shows `result` on the placeholder of the screen called `name`.
+fn update_status(name: &Arc<str>, result: &ScreenCastResult, app: &mut AppState) {
+    let status = match result {
+        ScreenCastResult::Queued => ScreencastStatus::Queued,
+        ScreenCastResult::WaitingForUser => ScreencastStatus::WaitingForUser,
+        ScreenCastResult::Failed(_) => ScreencastStatus::Failed,
+        _ => ScreencastStatus::Pending, // Ok is technically never visible
     };
 
+    // The view is changed from a task, which runs outside of the UI.
     app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
         OverlaySelector::Name(name.clone()),
-        Box::new({
-            move |_app, owc| {
-                let backend =
-                    std::mem::replace(&mut owc.backend, Box::new(DummyBackend {})) as Box<dyn Any>;
-                let mut backend = backend
-                    .downcast::<ScreenCastBackend>()
-                    .expect("Wrong type to unwrap");
-                {
-                    let Ok(mut label) = backend
-                        .panel
-                        .parser_state
-                        .fetch_widget_as::<WidgetLabel>(&backend.panel.layout.state, "status")
-                        .log_err("element with id=\"status\" not found in screencast.xml!")
-                    else {
-                        return;
-                    };
-                    let mut common = CallbackDataCommon {
-                        state: &backend.panel.layout.state,
-                        alterables: &mut backend.panel.layout.alterables,
-                    };
-                    label.set_text(&mut common, Translation::from_translation_key(message));
-                }
-                let _ = std::mem::replace(&mut owc.backend, backend);
+        Box::new(move |_app, owc| {
+            let backend: &mut dyn Any = owc.backend.as_mut();
+            if let Some(backend) = backend.downcast_mut::<ScreenCastBackend>() {
+                backend.set_status(status);
             }
         }),
     )));

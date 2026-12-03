@@ -12,10 +12,7 @@ use strum::EnumIs;
 use crate::{
     backend::wayvr as wvr,
     state::AppState,
-    windowing::{
-        OverlayID, OverlaySelector,
-        window::{OverlayCategory, OverlayWindowConfig},
-    },
+    windowing::{OverlayID, OverlaySelector, window::OverlayWindowConfig},
 };
 
 static TASK_AUTO_INCREMENT: AtomicUsize = AtomicUsize::new(0);
@@ -76,8 +73,6 @@ pub enum SpawnPos {
 
 pub enum GlobalChange {
     Settings,
-    Keyboard,
-    ColorPalette,
     RecreateKeyboard,
     RecreateWatch,
     KeyboardLayoutsChanged,
@@ -98,7 +93,6 @@ pub enum OverlayTask {
     ShowHide,
     /// Bring the overlays back in front of the user, showing them if hidden.
     Recenter,
-    CleanupOverlays(OverlayCategory),
     GlobalChange(GlobalChange),
     Modify(OverlaySelector, Box<ModifyOverlayTask>),
     Spawn(OverlaySelector, SpawnPos, Box<CreateOverlayTask>),
@@ -143,10 +137,6 @@ impl TaskContainer {
         Self {
             tasks: BinaryHeap::new(),
         }
-    }
-
-    pub fn transfer_from(&mut self, other: &mut Self) {
-        self.tasks.append(&mut other.tasks);
     }
 
     pub fn enqueue(&mut self, task: TaskType) {

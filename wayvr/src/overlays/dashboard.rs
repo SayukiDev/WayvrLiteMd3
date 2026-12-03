@@ -1,34 +1,27 @@
-use std::sync::atomic::Ordering;
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 
-use dash_frontend::frontend::{self, FrontendTask, FrontendUpdateParams};
-use glam::{Affine2, Affine3A, Vec2, vec2, vec3};
+use chrono::Timelike;
+use glam::{Affine2, Affine3A, vec3};
+use gpui::{Context, SharedString};
 use wayvr_ipc::{
     packet_client::WvrProcessLaunchParams,
     packet_server::{WvrProcess, WvrProcessHandle, WvrWindow, WvrWindowHandle},
 };
-use wgui::{
-    event::{
-        DeviceBitmask, Event as WguiEvent, MouseButtonEvent, MouseButtonIndex, MouseLeaveEvent,
-        MouseMotionEvent, MouseWheelEvent,
-    },
-    gfx::cmd::WGfxClearMode,
-    renderer::context::Context as WguiContext,
-    widget::EventResult,
-};
 use wlx_common::{
+    audio::AudioSample,
+    config::{AppCompositorMode, AppPosMode, DefaultPositioning},
     dash_interface::{self, ConfigChangeKind, DashBackendTask, DashInterface},
-    locale::WayVRLangProvider,
     overlays::{BackendAttrib, BackendAttribValue},
-};
-use wlx_common::{
-    timestep::Timestep,
     windowing::{OverlayWindowState, Positioning},
 };
 
 use crate::{
     RESTART, RUNNING,
     backend::{
-        input::{Haptics, HoverResult, PointerHit, PointerMode},
+        input::{HoverResult, PointerHit},
         task::{GlobalChange, OverlayTask, TaskType, ToggleMode},
         wayvr::{
             process::{KillSignal, ProcessHandle},
@@ -38,11 +31,20 @@ use crate::{
     config::{none_if_0, save_settings},
     state::AppState,
     subsystem::hid::WheelDelta,
+    ui::{
+        panel::{Sizing, UiPanel},
+        views::dashboard::{
+            self as view, DashboardView,
+            apps::{AppEntry, AppsPage, LaunchDefaults},
+            audio::AudioView,
+            settings::{SettingsData, SettingsPage},
+        },
+    },
     windowing::{
         OverlaySelector, Z_ORDER_DASHBOARD,
         backend::{
-            FrameMeta, OverlayBackend, OverlayEventData, RenderResources, ShouldRender,
-            ui_transform,
+            FrameMeta, OverlayBackend, OverlayEventData, OverlayLifetimeUpdate, RenderResources,
+            ShouldRender,
         },
         window::{OverlayCategory, OverlayWindowConfig},
     },
@@ -50,77 +52,18 @@ use crate::{
 
 pub const DASH_NAME: &str = "Dashboard";
 
-const DASH_RES_U32A: [u32; 2] = [1920, 1080];
-const DASH_RES_VEC2: Vec2 = vec2(DASH_RES_U32A[0] as _, DASH_RES_U32A[1] as _);
+/// How often the things that change on their own are looked at again.
+const LIVE_INTERVAL: Duration = Duration::from_secs(1);
 
-pub struct DashFrontend {
-    inner: frontend::Frontend<AppState>,
-    initialized: bool,
-    interaction_transform: Option<Affine2>,
-    timestep: Timestep,
-    has_focus: [bool; 2],
-    context: WguiContext,
+/// The dashboard's overlay backend: the panel that draws [`DashboardView`],
+/// and saving of changed settings when the dashboard is hidden.
+struct DashPanel {
+    panel: UiPanel<DashboardView>,
 }
 
-const GUI_SCALE: f32 = 2.0;
-
-impl DashFrontend {
-    fn new(app: &mut AppState) -> anyhow::Result<Self> {
-        let frontend = frontend::Frontend::new(frontend::InitParams {
-            interface: Box::new(DashInterfaceLive::new()),
-            lang_provider: &WayVRLangProvider::from_config(&app.session.config),
-            theme: app.wgui_theme.clone(),
-            color_palette: &app.session.config.color_palette,
-        })?;
-
-        frontend
-            .tasks
-            .push(FrontendTask::PlaySound(frontend::SoundType::Startup));
-
-        let context = WguiContext::new(&mut app.wgui_shared, 1.0)?;
-        Ok(Self {
-            inner: frontend,
-            initialized: false,
-            interaction_transform: None,
-            timestep: Timestep::new(60.0),
-            has_focus: [false, false],
-            context,
-        })
-    }
-
-    fn update(&mut self, app: &mut AppState, timestep_alpha: f32) -> anyhow::Result<()> {
-        let res = self.inner.update(FrontendUpdateParams {
-            data: app,
-            width: DASH_RES_VEC2.x / GUI_SCALE,
-            height: DASH_RES_VEC2.y / GUI_SCALE,
-            timestep_alpha,
-        })?;
-        self.inner.process_update(res, &mut app.audio)?;
-        Ok(())
-    }
-
-    fn push_event(&mut self, event: &WguiEvent) -> EventResult {
-        match self.inner.layout.push_event(event, &mut (), &mut ()) {
-            Ok(r) => r,
-            Err(e) => {
-                log::error!("Failed to push event: {e:?}");
-                EventResult::NoHit
-            }
-        }
-    }
-}
-
-impl OverlayBackend for DashFrontend {
+impl OverlayBackend for DashPanel {
     fn init(&mut self, app: &mut AppState) -> anyhow::Result<()> {
-        self.context
-            .update_viewport(&mut app.wgui_shared, DASH_RES_U32A, GUI_SCALE)?;
-        self.interaction_transform = Some(ui_transform(DASH_RES_U32A));
-
-        if self.inner.layout.content_size.x * self.inner.layout.content_size.y != 0.0 {
-            self.update(app, 0.0)?;
-            self.initialized = true;
-        }
-        Ok(())
+        self.panel.init(app)
     }
 
     fn pause(&mut self, app: &mut AppState) -> anyhow::Result<()> {
@@ -128,153 +71,223 @@ impl OverlayBackend for DashFrontend {
             save_settings(&app.session.config)?;
             app.session.config_dirty = false;
         }
-
-        Ok(())
+        self.panel.pause(app)
     }
 
-    fn resume(&mut self, _app: &mut AppState) -> anyhow::Result<()> {
-        self.inner.layout.mark_redraw();
-        self.timestep.reset();
-        Ok(())
+    fn resume(&mut self, app: &mut AppState) -> anyhow::Result<()> {
+        // What the pages show may be out of date after being hidden.
+        view::resync();
+        self.panel.resume(app)
+    }
+
+    fn on_lifetime_update(&mut self, update: OverlayLifetimeUpdate) {
+        self.panel.on_lifetime_update(update);
     }
 
     fn should_render(&mut self, app: &mut AppState) -> anyhow::Result<ShouldRender> {
-        while self.timestep.on_tick() {
-            self.inner.layout.tick()?;
-        }
-
-        if let Err(e) = self.update(app, self.timestep.alpha) {
-            log::error!("uncaught exception: {e:?}");
-        }
-
-        Ok(if self.inner.layout.check_toggle_needs_redraw() {
-            ShouldRender::Should
-        } else {
-            ShouldRender::Can
-        })
+        self.panel.should_render(app)
     }
 
     fn render(&mut self, app: &mut AppState, rdr: &mut RenderResources) -> anyhow::Result<()> {
-        let globals = self.inner.layout.state.globals.clone(); // sorry
-        let mut globals = globals.get();
-
-        let primitives = wgui::drawing::draw(&mut wgui::drawing::DrawParams {
-            globals: &mut globals,
-            layout: &mut self.inner.layout,
-            debug_draw: false,
-            timestep_alpha: self.timestep.alpha,
-        })?;
-        self.context.draw(
-            &globals.font_system,
-            &mut app.wgui_shared,
-            rdr.cmd_buf_single(),
-            &primitives,
-        )?;
-        Ok(())
-    }
-
-    fn notify(&mut self, _app: &mut AppState, _data: OverlayEventData) -> anyhow::Result<()> {
-        Ok(())
+        self.panel.render(app, rdr)
     }
 
     fn frame_meta(&mut self) -> Option<FrameMeta> {
-        Some(FrameMeta {
-            clear: WGfxClearMode::Clear([0., 0., 0., 0.]),
-            extent: [DASH_RES_U32A[0], DASH_RES_U32A[1]],
-            ..Default::default()
-        })
+        self.panel.frame_meta()
     }
 
-    fn on_scroll(&mut self, _app: &mut AppState, hit: &PointerHit, delta: WheelDelta) {
-        let e = WguiEvent::MouseWheel(MouseWheelEvent {
-            delta: vec2(delta.x, delta.y) / 8.0,
-            pos: hit.uv * self.inner.layout.content_size,
-            device: DeviceBitmask::from_index(hit.pointer),
-        });
-        self.push_event(&e);
+    fn notify(&mut self, app: &mut AppState, data: OverlayEventData) -> anyhow::Result<()> {
+        self.panel.notify(app, data)
     }
 
-    fn on_hover(&mut self, _app: &mut AppState, hit: &PointerHit) -> HoverResult {
-        let e = &WguiEvent::MouseMotion(MouseMotionEvent {
-            pos: hit.uv * self.inner.layout.content_size,
-            device: DeviceBitmask::from_index(hit.pointer),
-        });
-
-        self.has_focus[hit.pointer] = true;
-
-        let result = self.push_event(e);
-
-        HoverResult {
-            consume: result != EventResult::NoHit,
-            haptics: self
-                .inner
-                .layout
-                .check_toggle_haptics_triggered()
-                .then_some(Haptics {
-                    intensity: 0.1,
-                    duration: 0.01,
-                    frequency: 5.0,
-                }),
-        }
+    fn on_hover(&mut self, app: &mut AppState, hit: &PointerHit) -> HoverResult {
+        self.panel.on_hover(app, hit)
     }
 
-    fn on_left(&mut self, _app: &mut AppState, pointer: usize) {
-        let e = WguiEvent::MouseLeave(MouseLeaveEvent {
-            device: DeviceBitmask::from_index(pointer),
-        });
-        self.has_focus[pointer] = false;
-        self.push_event(&e);
+    fn on_left(&mut self, app: &mut AppState, pointer: usize) {
+        self.panel.on_left(app, pointer);
     }
 
-    fn on_pointer(&mut self, _app: &mut AppState, hit: &PointerHit, pressed: bool) {
-        let index = match hit.mode {
-            PointerMode::Left => MouseButtonIndex::Left,
-            PointerMode::Right => MouseButtonIndex::Right,
-            PointerMode::Middle => MouseButtonIndex::Middle,
-            _ => return,
-        };
+    fn on_pointer(&mut self, app: &mut AppState, hit: &PointerHit, pressed: bool) {
+        self.panel.on_pointer(app, hit, pressed);
+    }
 
-        let e = if pressed {
-            WguiEvent::MouseDown(MouseButtonEvent {
-                pos: hit.uv * self.inner.layout.content_size,
-                index,
-                device: DeviceBitmask::from_index(hit.pointer),
-            })
-        } else {
-            WguiEvent::MouseUp(MouseButtonEvent {
-                pos: hit.uv * self.inner.layout.content_size,
-                index,
-                device: DeviceBitmask::from_index(hit.pointer),
-            })
-        };
-        self.push_event(&e);
-
-        // released while off-panel → send mouse leave as well
-        if !pressed && !self.has_focus[hit.pointer] {
-            let e = WguiEvent::MouseMotion(MouseMotionEvent {
-                pos: vec2(-1., -1.),
-                device: DeviceBitmask::from_index(hit.pointer),
-            });
-            self.push_event(&e);
-            let e = WguiEvent::MouseLeave(MouseLeaveEvent {
-                device: DeviceBitmask::from_index(hit.pointer),
-            });
-            self.push_event(&e);
-        }
+    fn on_scroll(&mut self, app: &mut AppState, hit: &PointerHit, delta: WheelDelta) {
+        self.panel.on_scroll(app, hit, delta);
     }
 
     fn get_interaction_transform(&mut self) -> Option<Affine2> {
-        self.interaction_transform
+        self.panel.get_interaction_transform()
     }
-    fn get_attrib(&self, _attrib: BackendAttrib) -> Option<BackendAttribValue> {
-        None
+
+    fn get_attrib(&self, attrib: BackendAttrib) -> Option<BackendAttribValue> {
+        self.panel.get_attrib(attrib)
     }
-    fn set_attrib(&mut self, _app: &mut AppState, _value: BackendAttribValue) -> bool {
-        false
+
+    fn set_attrib(&mut self, app: &mut AppState, value: BackendAttribValue) -> bool {
+        self.panel.set_attrib(app, value)
     }
 }
 
+fn clock(app: &AppState) -> SharedString {
+    let now = chrono::Local::now();
+    let (hours, minutes) = (now.hour(), now.minute());
+    if app.session.config.clock_12h {
+        let hours_ampm = (hours + 11) % 12 + 1;
+        let suffix = if hours >= 12 { "PM" } else { "AM" };
+        format!("{hours_ampm:02}:{minutes:02} {suffix}").into()
+    } else {
+        format!("{hours:02}:{minutes:02}").into()
+    }
+}
+
+/// Copies what the shell itself shows.
+fn sync_shell(view: &mut DashboardView, cx: &mut Context<DashboardView>, app: &mut AppState) {
+    let clock = clock(app);
+    let opaque = app.session.config.opaque_background;
+    if view.clock != clock || view.opaque != opaque {
+        view.clock = clock;
+        view.opaque = opaque;
+        cx.notify();
+    }
+}
+
+/// Copies the installed and the pinned applications into the Apps tab.
+fn sync_apps(page: &mut AppsPage, cx: &mut Context<AppsPage>, app: &mut AppState) {
+    let entries: Vec<AppEntry> = app
+        .desktop_finder
+        .find_entries()
+        .into_values()
+        .map(AppEntry::new)
+        .collect();
+
+    let config = &mut app.session.config;
+    // A pin whose application was uninstalled is dropped. Not when nothing
+    // was found at all, which is a failed scan rather than an empty system.
+    if !entries.is_empty() {
+        config
+            .pinned_apps
+            .retain(|pin| entries.iter().any(|e| *e.app_id() == *pin.app_id));
+    }
+
+    let defaults = LaunchDefaults {
+        compositor: if config.xwayland_by_default {
+            AppCompositorMode::Cage
+        } else {
+            AppCompositorMode::Native
+        },
+        pos: match config.default_positioning {
+            DefaultPositioning::Floating => AppPosMode::Floating,
+            DefaultPositioning::Anchored => AppPosMode::Anchored,
+            DefaultPositioning::Static => AppPosMode::Static,
+        },
+    };
+    page.set_apps(entries, config.pinned_apps.clone(), defaults, cx);
+}
+
+/// Copies what the Settings tab shows.
+fn sync_settings(page: &mut SettingsPage, cx: &mut Context<SettingsPage>, app: &mut AppState) {
+    let version = DashInterfaceLive::new().get_version_string(app);
+    let desktop = app.feats.desktop_backend;
+    let data = SettingsData::read(&mut app.session.config, desktop, version);
+    page.set_data(data, cx);
+}
+
+/// Brings what the audio settings show up to date. They show nothing from
+/// the app state: the view reads the devices itself, off this thread, and
+/// this only asks it to.
+fn sync_audio(page: &mut AudioView, cx: &mut Context<AudioView>, _app: &mut AppState) {
+    page.refresh(cx);
+}
+
+/// Copies everything the dashboard shows. Runs when the dashboard is shown,
+/// when settings changed and when a view asked for it with `resync`.
+fn sync(view: &mut DashboardView, cx: &mut Context<DashboardView>, app: &mut AppState) {
+    sync_shell(view, cx, app);
+    view.apps
+        .clone()
+        .update(cx, |page, cx| sync_apps(page, cx, app));
+    view.settings
+        .clone()
+        .update(cx, |page, cx| sync_settings(page, cx, app));
+    // The audio settings are only read while they are on screen. Opening
+    // them asks for a resync.
+    if view.audio_open() {
+        view.audio
+            .clone()
+            .update(cx, |page, cx| sync_audio(page, cx, app));
+    }
+}
+
+/// Copies what changes without anyone asking for it. Runs once per
+/// [`LIVE_INTERVAL`] while the dashboard is visible.
+fn sync_live(view: &mut DashboardView, cx: &mut Context<DashboardView>, app: &mut AppState) {
+    sync_shell(view, cx, app);
+    if view.audio_open() {
+        view.audio
+            .clone()
+            .update(cx, |page, cx| sync_audio(page, cx, app));
+    }
+}
+
+/// Makes the dashboard's sounds playable by name. A file in the config
+/// folder replaces the built-in one.
+fn register_sounds(app: &mut AppState) -> anyhow::Result<()> {
+    let sounds: [(&str, &str, &[u8]); 3] = [
+        (
+            view::SOUND_STARTUP,
+            "sound/startup.mp3",
+            include_bytes!("../assets/sound/startup.mp3"),
+        ),
+        (
+            view::SOUND_LAUNCH,
+            "sound/app_start.mp3",
+            include_bytes!("../assets/sound/app_start.mp3"),
+        ),
+        (
+            view::SOUND_SAVE,
+            "sound/save.mp3",
+            include_bytes!("../assets/sound/save.mp3"),
+        ),
+    ];
+    for (name, path, default) in sounds {
+        let bytes = AudioSample::bytes_from_config_or_default(path, default);
+        app.audio
+            .register_sample(name, AudioSample::from_mp3(&bytes)?)?;
+    }
+    Ok(())
+}
+
 pub fn create_dash_frontend(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig> {
+    register_sounds(app)?;
+
+    let mut panel = UiPanel::new(Sizing::Fixed(view::PANEL_SIZE), |_, cx| {
+        DashboardView::new(cx)
+    })?;
+
+    let mut next_live = Instant::now();
+    panel.on_tick = Some(Box::new(move |view, cx, app| {
+        if view::take_resync() {
+            sync(view, cx, app);
+        }
+        let now = Instant::now();
+        if now >= next_live {
+            next_live = now + LIVE_INTERVAL;
+            sync_live(view, cx, app);
+        }
+        view.pump(cx);
+    }));
+
+    panel.on_notify = Some(Box::new(|_, _, _, event| {
+        if matches!(event, OverlayEventData::SettingsChanged) {
+            view::resync();
+        }
+        Ok(())
+    }));
+
+    view::resync();
+    app.audio.play_sample(view::SOUND_STARTUP);
+
     Ok(OverlayWindowConfig {
         name: DASH_NAME.into(),
         default_state: OverlayWindowState {
@@ -288,9 +301,10 @@ pub fn create_dash_frontend(app: &mut AppState) -> anyhow::Result<OverlayWindowC
         z_order: Z_ORDER_DASHBOARD,
         category: OverlayCategory::Dashboard,
         global: true,
-        ..OverlayWindowConfig::from_backend(Box::new(DashFrontend::new(app)?))
+        ..OverlayWindowConfig::from_backend(Box::new(DashPanel { panel }))
     })
 }
+
 pub struct DashInterfaceLive {}
 
 impl DashInterfaceLive {
@@ -427,12 +441,6 @@ impl DashInterface<AppState> for DashInterfaceLive {
         data.session.config_dirty = true;
 
         match kind {
-            ConfigChangeKind::WguiColorPaletteChange => {
-                data.tasks
-                    .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(
-                        GlobalChange::ColorPalette,
-                    )));
-            }
             ConfigChangeKind::OverlayConfig => {
                 data.tasks
                     .enqueue(TaskType::Overlay(OverlayTask::GlobalChange(

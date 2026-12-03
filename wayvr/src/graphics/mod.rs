@@ -7,7 +7,9 @@ use wgui::gfx::{
 };
 use wlx_capture::DrmFormat;
 
-use crate::shaders::{frag_color, frag_screen, frag_simple, frag_srgb, frag_wayland, vert_quad};
+use crate::shaders::{
+    frag_color, frag_ui, frag_screen, frag_simple, frag_srgb, frag_wayland, vert_quad,
+};
 
 use dmabuf::get_drm_formats;
 
@@ -28,6 +30,7 @@ impl WGfxExtras {
         shaders.insert("frag_screen", frag_screen::load(gfx)?);
         shaders.insert("frag_simple", frag_simple::load(gfx)?);
         shaders.insert("frag_wayland", frag_wayland::load(gfx)?);
+        shaders.insert("frag_ui", frag_ui::load(gfx)?);
 
         let drm_formats = get_drm_formats(gfx).into();
         let drm_device = gfx.device_info().drm_render_node.map(|(major, minor)| {
@@ -86,6 +89,15 @@ pub fn init_openvr_graphics(
     let mut create_info = base_create_info();
     create_info.required_instance_extensions = instance_extensions;
     let gfx = WGfx::new_with_device_extensions(&create_info, required_device_extensions)?;
+    log_device(&gfx);
+    let extras = WGfxExtras::new(&gfx)?;
+    Ok((gfx, extras))
+}
+
+/// A graphics device that is not tied to a VR runtime, for drawing the UI
+/// to files.
+pub fn init_plain_graphics() -> anyhow::Result<(Arc<WGfx>, WGfxExtras)> {
+    let gfx = WGfx::new(&base_create_info())?;
     log_device(&gfx);
     let extras = WGfxExtras::new(&gfx)?;
     Ok((gfx, extras))

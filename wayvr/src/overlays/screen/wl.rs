@@ -5,7 +5,7 @@ use wlx_capture::{
     wayland::{WlxClient, WlxOutput},
     wlr_screencopy::WlrScreencopyCapture,
 };
-use wlx_common::{astr_containers::AStrMapExt, config::CaptureMethod};
+use wlx_common::config::CaptureMethod;
 
 use crate::{
     overlays::screen::{backend::CaptureType, create_screen_from_backend, pw::ScreenCastBackend},
@@ -49,15 +49,7 @@ pub fn create_screen_renderer_wl(
     let display_name = &*output.name;
 
     // Find existing token by display
-    let token = app
-        .session
-        .pw_tokens
-        .arc_get(display_name)
-        .map(|x| x.clone().into());
-
-    if token.is_some() {
-        log::info!("Found existing Pipewire token for display {display_name}");
-    }
+    let token = super::pw::find_token(app, display_name);
 
     Ok(Box::new(
         ScreenCastBackend::new_wl(output, token, app)

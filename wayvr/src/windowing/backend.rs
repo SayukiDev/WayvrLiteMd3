@@ -94,10 +94,6 @@ impl RenderResources {
         })
     }
 
-    pub fn cmd_buf_single(&mut self) -> &mut CommandBufferBuilder {
-        self.cmd_bufs.first_mut().unwrap() // first must always be populated
-    }
-
     pub fn end_with_layout(self, layout: ImageLayout) -> anyhow::Result<GpuSubmission> {
         self.finish(Some(layout))
     }
@@ -155,7 +151,6 @@ pub enum OverlayEventData {
     },
     WvrCommand(WvrCommand),
     ResizeRequest([u32; 2]),
-    ColorPaletteRefresh,
 }
 
 pub trait OverlayBackend: Any {

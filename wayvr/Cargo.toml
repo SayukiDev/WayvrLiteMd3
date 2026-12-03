@@ -24,7 +24,6 @@ wayland = ["pipewire", "wlx-capture/wlr", "xkbcommon/wayland"]
 x11 = ["dep:xcb", "wlx-capture/xshm", "xkbcommon/x11"]
 
 [dependencies]
-dash-frontend = { path = "../dash-frontend/" }
 wayvr-ipc = { path = "../wayvr-ipc", default-features = false }
 wgui = { path = "../wgui" }
 wlx-capture = { path = "../wlx-capture" }
@@ -47,7 +46,6 @@ serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 slotmap.workspace = true
 smallvec.workspace = true
-smol = { workspace = true }
 strum.workspace = true
 tracing-subscriber.workspace = true
 uuid = { workspace = true }
@@ -64,7 +62,6 @@ image.workspace = true
 input-linux = "0.7.1"
 json = "0.12.4"
 log-panics = { version = "2.1.0", features = ["with-backtrace"] }
-mint = "0.5.9"
 ovr_overlay = {
   git = "https://github.com/galister/ovr_overlay_oyasumi",
   rev = "3b7d24cee24aa2b1ad7dffc5d5c8568508049bdd",
@@ -94,6 +91,14 @@ xcb = { version = "1.7.0", features = ["as-raw-xcb-connection"], optional = true
 xkbcommon = { version = "0.8.0" }  # 0.9.0 breaks keymap import on some distros
 
 evdev = "0.13.2"
+
+futures = "0.3"
+gpui = { package = "gpui-pre", version = "0.3.15" }
+gpui-kit = "0.12.0"
+gpui-kit-material = "0.5"
+# test-support is what exports the renderer that draws without a window surface
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "0.3.15", features = ["test-support"] }
+raw-window-handle = "0.6"
 
 [build-dependencies]
 regex.workspace = true

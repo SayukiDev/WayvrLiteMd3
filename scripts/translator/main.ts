@@ -23,7 +23,6 @@ if (lang_path === undefined) {
 		`LANG_PATH is not set.
 Try one of these:
 LANG_PATH=../../uidev/assets/lang/ ./run.sh
-LANG_PATH=../../dash-frontend/assets/lang/ ./run.sh
 LANG_PATH=../../wayvr/src/assets/lang/ ./run.sh`,
 	);
 	exit(-1);

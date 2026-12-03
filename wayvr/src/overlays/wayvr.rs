@@ -17,19 +17,11 @@ use smithay::{
     },
 };
 use wayvr_ipc::packet_client::PositionMode;
-use wgui::{
-    color::{WguiColor, WguiColorName},
-    components::button::ComponentButton,
-    event::{CallbackDataCommon, EventCallback},
-    gfx::{
-        AttachmentBlend, BlendFactor, BlendOp, BufferUsage, ImageView, Scissor, Vert2Uv,
-        cmd::WGfxClearMode,
-        pipeline::{WGfxPipeline, WPipelineCreateInfo},
-        upload_quad_vertices_uv,
-    },
-    i18n::Translation,
-    parser::Fetchable,
-    widget::{EventResult, label::WidgetLabel, rectangle::WidgetRectangle},
+use wgui::gfx::{
+    AttachmentBlend, BlendFactor, BlendOp, BufferUsage, ImageView, Scissor, Vert2Uv,
+    cmd::WGfxClearMode,
+    pipeline::{WGfxPipeline, WPipelineCreateInfo},
+    upload_quad_vertices_uv,
 };
 use wlx_capture::frame::{MouseMeta, Transform};
 use wlx_common::{
@@ -53,13 +45,14 @@ use crate::{
         },
     },
     config::none_if_0,
-    gui::panel::{
-        GuiPanel, NewGuiPanelParams, OnCustomAttribFunc,
-        button::{BUTTON_EVENT_SUFFIX, BUTTON_EVENTS},
-    },
     overlays::screen::capture::{CursorSurface, ScreenPipeline},
     state::{self, AppState},
     subsystem::{hid::WheelDelta, input::InputFocus},
+    ui::{
+        self,
+        panel::{Sizing, UiSurface},
+        views::decor::DecorView,
+    },
     windowing::{
         BAR_SIZE, BORDER_SIZE, OverlayID, OverlaySelector,
         backend::{
@@ -75,7 +68,6 @@ use crate::{
 pub enum WvrCommand {
     ReloadTitle,
     SetIcon(Arc<str>),
-    CloseWindow,
     KillProcess(KillSignal),
 }
 
@@ -219,6 +211,9 @@ pub fn create_wl_window_overlay(
     })
 }
 
+/// Width of the title bar until the window's size is known.
+const DECOR_INITIAL_WIDTH: f32 = 640.0;
+
 pub struct WvrWindowBackend {
     title: Arc<str>,
     icon: Arc<str>,
@@ -237,7 +232,9 @@ pub struct WvrWindowBackend {
     cursor_revision: Option<CursorSurface>,
     cursor_status: CursorImageStatus,
     cur_image: Option<Arc<ImageView>>,
-    panel: GuiPanel<WindowHandle>,
+    /// The title bar, drawn above the window's content.
+    decor: UiSurface,
+    decor_view: gpui::Entity<DecorView>,
     inner_extent: [u32; 2],
     window_size: Option<[u32; 2]>,
     mouse_transform: Affine2,
@@ -272,61 +269,19 @@ impl WvrWindowBackend {
             WPipelineCreateInfo::new(app.gfx.surface_format()).use_blend(BLEND_WAYLAND_ALPHA),
         )?;
 
-        let on_custom_attrib: OnCustomAttribFunc =
-            Box::new(move |layout, parser, attribs, _app| {
-                let Ok(button) = parser.fetch_component_from_widget_id_as::<ComponentButton>(
-                    &layout.state,
-                    attribs.widget_id,
-                ) else {
-                    return;
-                };
-
-                for (name, kind, test_button, test_duration) in &BUTTON_EVENTS {
-                    for suffix in BUTTON_EVENT_SUFFIX {
-                        let name = &format!("{name}{suffix}");
-                        let Some(action) = attribs.get_value(name) else {
-                            break;
-                        };
-
-                        let mut args = action.split_whitespace();
-                        let Some(command) = args.next() else {
-                            continue;
-                        };
-
-                        let button = button.clone();
-
-                        let callback: EventCallback<AppState, WindowHandle> = match command {
-                            "::DecorCloseWindow" => Box::new(move |_common, data, app, state| {
-                                if !test_button(data) || !test_duration(&button, app) {
-                                    return Ok(EventResult::Pass);
-                                }
-
-                                app.wvr_server.as_mut().unwrap().close_window(*state);
-
-                                Ok(EventResult::Consumed)
-                            }),
-                            _ => return,
-                        };
-
-                        let id = layout.add_event_listener(attribs.widget_id, *kind, callback);
-                        log::debug!("Registered {action} on {:?} as {id:?}", attribs.widget_id);
-                    }
-                }
-            });
-
-        let mut panel = GuiPanel::new_from_template(
-            app,
-            "gui/decor.xml",
-            window,
-            NewGuiPanelParams {
-                resize_to_parent: true,
-                on_custom_attrib: Some(on_custom_attrib),
-                extra_vars: [("title", title.as_ref())].into(),
-                ..Default::default()
+        // The bar is drawn 1:1 into the window's frame, so it is not scaled.
+        let (decor, decor_view) = UiSurface::open(
+            Sizing::Fixed([DECOR_INITIAL_WIDTH, BAR_SIZE as f32]),
+            1.0,
+            |_, cx| {
+                use gpui::AppContext as _;
+                cx.new(|_| DecorView {
+                    title: gpui::SharedString::from(title.to_string()),
+                    focused: false,
+                    window,
+                })
             },
         )?;
-
-        panel.update_layout(app)?;
 
         Ok(Self {
             title,
@@ -348,7 +303,8 @@ impl WvrWindowBackend {
             cur_image: None,
             inner_extent: [0, 0],
             window_size: None,
-            panel,
+            decor,
+            decor_view,
             mouse_transform: Affine2::ZERO,
             uv_range: 0.0..=1.0,
             panel_hovered: false,
@@ -437,11 +393,8 @@ impl WvrWindowBackend {
         self.uv_range = translation[0]..=(1.0 - translation[0]);
 
         if self.server_side_decorations {
-            self.panel.max_size = vec2(
-                (meta.extent[0]/*  + BORDER_SIZE * 2 (disabled for now) */) as _,
-                BAR_SIZE as _,
-            );
-            self.panel.update_layout(app)?;
+            self.decor
+                .set_size([meta.extent[0] as f32, BAR_SIZE as f32]);
         }
 
         Ok(())
@@ -449,32 +402,18 @@ impl WvrWindowBackend {
 
     fn update_title(&mut self, new_title: Rc<str>) {
         self.title = new_title.as_ref().into();
-        let mut common = CallbackDataCommon {
-            state: &self.panel.layout.state,
-            alterables: &mut self.panel.layout.alterables,
-        };
-
-        if let Ok(mut title) = self
-            .panel
-            .parser_state
-            .fetch_widget_as::<WidgetLabel>(&self.panel.layout.state, "title")
-        {
-            title.set_text(&mut common, Translation::from_raw_text(new_title));
-        }
+        let title = gpui::SharedString::from(new_title.to_string());
+        let view = self.decor_view.clone();
+        ui::with_app(|cx| {
+            view.update(cx, |view, cx| {
+                view.title = title;
+                cx.notify();
+            });
+        });
     }
 
+    /// Shows on the title bar whether the window has the keyboard focus.
     fn update_decor(&mut self, wvr_server: &mut WvrServerState) {
-        const COLORS: [(WguiColor, WguiColor); 2] = [
-            (
-                WguiColorName::Outline.to_wgui_color(),
-                WguiColorName::OnBackground.to_wgui_color(),
-            ),
-            (
-                WguiColorName::Primary.to_wgui_color(),
-                WguiColorName::Primary.to_wgui_color(),
-            ),
-        ];
-
         let now_focused = wvr_server
             .get_focused_window()
             .is_some_and(|w| w == self.window);
@@ -485,28 +424,52 @@ impl WvrWindowBackend {
 
         self.had_focus = now_focused;
 
-        let mut common = CallbackDataCommon {
-            state: &self.panel.layout.state,
-            alterables: &mut self.panel.layout.alterables,
-        };
+        let view = self.decor_view.clone();
+        ui::with_app(|cx| {
+            view.update(cx, |view, cx| {
+                view.focused = now_focused;
+                cx.notify();
+            });
+        });
+    }
 
-        let (rect_col, label_col) = COLORS[now_focused as usize];
+    /// Lets the title bar draw. Tells whether it has to be rendered again.
+    fn tick_decor(&mut self, app: &mut AppState) -> anyhow::Result<ShouldRender> {
+        let changed = self.decor.tick(app)?;
+        ui::drain(app);
+        Ok(if changed {
+            ShouldRender::Should
+        } else {
+            ShouldRender::Can
+        })
+    }
 
-        if let Ok(mut rect) = self
-            .panel
-            .parser_state
-            .fetch_widget_as::<WidgetRectangle>(&self.panel.layout.state, "rect")
-        {
-            rect.set_border_color(&mut common, rect_col);
+    /// Where a hit on the decorations is on the title bar's surface. The
+    /// hit's `uv.y` covers the decorations' height, of which the bar is a part.
+    fn decor_uv(&self, hit: &input::PointerHit) -> glam::Vec2 {
+        vec2(
+            hit.uv.x,
+            hit.uv.y * self.panel_height() as f32 / BAR_SIZE as f32,
+        )
+    }
+
+    fn decor_hover(&mut self, app: &mut AppState, hit: &input::PointerHit) -> HoverResult {
+        let uv = self.decor_uv(hit);
+        let consume = self.decor.hover(hit.pointer, uv);
+        ui::drain(app);
+        HoverResult {
+            consume,
+            haptics: ui::take_haptic().then_some(input::Haptics {
+                intensity: 0.1,
+                duration: 0.01,
+                frequency: 5.0,
+            }),
         }
+    }
 
-        if let Ok(mut title) = self
-            .panel
-            .parser_state
-            .fetch_widget_as::<WidgetLabel>(&self.panel.layout.state, "title")
-        {
-            title.set_color(&mut common, label_col, true);
-        }
+    fn decor_left(&mut self, app: &mut AppState, pointer: usize) {
+        self.decor.leave(pointer);
+        ui::drain(app);
     }
 
     const fn mouse_index_from_mode(mode: input::PointerMode) -> Option<wayvr::MouseIndex> {
@@ -609,16 +572,17 @@ impl WvrWindowBackend {
 
 impl OverlayBackend for WvrWindowBackend {
     fn init(&mut self, app: &mut state::AppState) -> anyhow::Result<()> {
-        self.panel.init(app)
+        self.tick_decor(app)?;
+        Ok(())
     }
 
-    fn pause(&mut self, app: &mut state::AppState) -> anyhow::Result<()> {
-        self.panel.pause(app)
+    fn pause(&mut self, _app: &mut state::AppState) -> anyhow::Result<()> {
+        Ok(())
     }
 
-    fn resume(&mut self, app: &mut state::AppState) -> anyhow::Result<()> {
+    fn resume(&mut self, _app: &mut state::AppState) -> anyhow::Result<()> {
         self.just_resumed = true;
-        self.panel.resume(app)
+        Ok(())
     }
 
     #[allow(clippy::too_many_lines)]
@@ -694,7 +658,7 @@ impl OverlayBackend for WvrWindowBackend {
         }
 
         let should_render_panel = if self.server_side_decorations {
-            self.panel.should_render(app)?
+            self.tick_decor(app)?
         } else {
             ShouldRender::Can
         };
@@ -870,13 +834,10 @@ impl OverlayBackend for WvrWindowBackend {
         rdr: &mut RenderResources,
     ) -> anyhow::Result<()> {
         if self.server_side_decorations {
-            self.panel.render(app, rdr)?;
-            // `GuiPanel` is not stereo-aware, so just render the same pass twice
-            if rdr.cmd_bufs.len() > 1 {
-                rdr.cmd_bufs.reverse();
-                self.panel.render(app, rdr)?;
-                rdr.cmd_bufs.reverse();
-            }
+            // Nothing else is drawn where the bar is, so it replaces the
+            // cleared pixels and keeps its own alpha.
+            let rect = [0.0, 0.0, rdr.extent[0] as f32, BAR_SIZE as f32];
+            self.decor.draw(app, rdr, rect, false)?;
         }
 
         let image = self.cur_image.as_ref().unwrap().clone();
@@ -971,9 +932,6 @@ impl OverlayBackend for WvrWindowBackend {
                     }
                 }
             }
-            OverlayEventData::WvrCommand(WvrCommand::CloseWindow) => {
-                app.wvr_server.as_mut().unwrap().close_window(self.window);
-            }
             OverlayEventData::WvrCommand(WvrCommand::KillProcess(signal)) => {
                 let wvr_server = app.wvr_server.as_mut().unwrap();
                 let Some(p) = wvr_server.wm.windows.get(self.window) else {
@@ -1039,7 +997,7 @@ impl OverlayBackend for WvrWindowBackend {
                     );
                 }
                 self.panel_hovered = true;
-                self.panel.on_hover(app, &hit2)
+                self.decor_hover(app, &hit2)
             }
             Some(
                 WvrHitTarget::Popup {
@@ -1054,7 +1012,7 @@ impl OverlayBackend for WvrWindowBackend {
                 },
             ) => {
                 if self.panel_hovered {
-                    self.panel.on_left(app, hit.pointer);
+                    self.decor_left(app, hit.pointer);
                     self.panel_hovered = false;
                 }
 
@@ -1077,7 +1035,7 @@ impl OverlayBackend for WvrWindowBackend {
             }
             Some(WvrHitTarget::Toplevel { pos }) => {
                 if self.panel_hovered {
-                    self.panel.on_left(app, hit.pointer);
+                    self.decor_left(app, hit.pointer);
                     self.panel_hovered = false;
                 }
 
@@ -1104,7 +1062,7 @@ impl OverlayBackend for WvrWindowBackend {
 
     fn on_left(&mut self, app: &mut state::AppState, pointer: usize) {
         if self.panel_hovered {
-            self.panel.on_left(app, pointer);
+            self.decor_left(app, pointer);
             self.panel_hovered = false;
         }
         if let Some(wvr_server) = app.wvr_server.as_mut() {
@@ -1187,7 +1145,9 @@ impl OverlayBackend for WvrWindowBackend {
                 }
 
                 self.panel_hovered = true;
-                self.panel.on_pointer(app, &hit2, pressed);
+                let uv = self.decor_uv(&hit2);
+                self.decor.button(hit2.pointer, uv, hit2.mode, pressed);
+                ui::drain(app);
             }
 
             Some(
@@ -1242,8 +1202,9 @@ impl OverlayBackend for WvrWindowBackend {
 
         match target {
             Some(WvrHitTarget::Panel(hit2)) => {
-                self.panel.on_scroll(app, &hit2, delta);
-                let _ = hit2;
+                let uv = self.decor_uv(&hit2);
+                self.decor.scroll(uv, delta);
+                ui::drain(app);
             }
             Some(
                 WvrHitTarget::Popup {

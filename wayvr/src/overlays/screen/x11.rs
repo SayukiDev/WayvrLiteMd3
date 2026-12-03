@@ -17,7 +17,7 @@ use super::{ScreenCreateData, backend::ScreenBackend, capture::new_wlx_capture};
 use {
     crate::{overlays::screen::pw::ScreenCastBackend, windowing::backend::OverlayBackend},
     wgui::log::LogErr,
-    wlx_common::{astr_containers::AStrMapExt, config::CaptureMethod},
+    wlx_common::config::CaptureMethod,
 };
 
 impl ScreenBackend {
@@ -35,15 +35,7 @@ pub fn create_screen_renderer_x11pw(
     let display_name = &*output.name;
 
     // Find existing token by display
-    let token = app
-        .session
-        .pw_tokens
-        .arc_get(display_name)
-        .map(|x| x.clone().into());
-
-    if token.is_some() {
-        log::info!("Found existing Pipewire token for display {display_name}");
-    }
+    let token = super::pw::find_token(app, display_name);
 
     Ok(Box::new(
         ScreenCastBackend::new_x11pw(output, token, app)

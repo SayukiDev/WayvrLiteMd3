@@ -1,136 +1,154 @@
-use crate::{
-    gui::{
-        panel::{
-            GuiPanel, NewGuiPanelParams, device_list::DeviceList, overlay_list::OverlayList,
-            set_list::SetList,
-        },
-        timer::GuiTimer,
-    },
-    state::AppState,
-    windowing::{Z_ORDER_WATCH, backend::OverlayEventData, window::OverlayWindowConfig},
-};
+use std::time::{Duration, Instant};
+
+use chrono::Local;
+use chrono_tz::Tz;
 use glam::{Affine3A, Quat, Vec3, vec3};
-use std::time::Duration;
-use wgui::{
-    assets::AssetPathRef,
-    components::button::ComponentButton,
-    parser::{Fetchable, ParseDocumentExtra, ParseDocumentParams},
-};
+use gpui::SharedString;
 use wlx_common::{
     common::LeftRight,
     windowing::{OverlayWindowState, Positioning},
+};
+
+use crate::{
+    state::AppState,
+    ui::{
+        panel::{Sizing, UiPanel},
+        views::watch::{WatchClock, WatchDevice, WatchOverlay, WatchView},
+    },
+    windowing::{Z_ORDER_WATCH, backend::OverlayEventData, window::OverlayWindowConfig},
 };
 
 pub const WATCH_NAME: &str = "watch";
 pub const WATCH_POS: Vec3 = vec3(-0.03, -0.01, 0.125);
 pub const WATCH_ROT: Quat = Quat::from_xyzw(-0.707_106_6, 0.000_796_361_8, 0.707_106_6, 0.0);
 
-#[derive(Default)]
-struct WatchState {
-    device_list: DeviceList,
-    overlay_list: OverlayList,
-    set_list: SetList,
-    clock_12h: bool,
+const CLOCK_INTERVAL: Duration = Duration::from_millis(100);
+
+fn devices(app: &AppState) -> Vec<WatchDevice> {
+    app.input_state
+        .devices
+        .iter()
+        .map(|d| WatchDevice {
+            role: d.role,
+            battery: d.soc.map(|soc| (soc * 100.).min(99.) as u32),
+            charging: d.charging,
+        })
+        .collect()
 }
 
-const WATCH_XML: &str = "gui/watch.xml";
+fn clock(app: &AppState) -> WatchClock {
+    let locale = {
+        let i18n = app.wgui_globals.i18n();
+        let locale = i18n.get_locale();
+        pure_rust_locales::Locale::try_from(locale.to_string().as_str())
+            .unwrap_or(pure_rust_locales::Locale::en_US)
+    };
+    let time_format = if app.session.config.clock_12h {
+        "%I:%M %p"
+    } else {
+        "%H:%M"
+    };
+    let now = Local::now();
+    let text = |format: &str| SharedString::from(now.format_localized(format, locale).to_string());
 
-const fn doc_params(extra: Option<&ParseDocumentExtra>) -> ParseDocumentParams<'_> {
-    ParseDocumentParams {
-        path: AssetPathRef::FileOrBuiltIn {
-            path: WATCH_XML,
-            fallback: None,
-        },
-        extra,
+    let zones = app
+        .session
+        .config
+        .timezones
+        .iter()
+        .take(2)
+        .filter_map(|name| {
+            let tz: Tz = name
+                .parse()
+                .inspect_err(|e| log::warn!("Invalid timezone: {e:?}"))
+                .ok()?;
+            let pretty = name
+                .split('/')
+                .next_back()
+                .map_or_else(|| name.clone(), |x| x.replace('_', " "));
+            let time = now
+                .with_timezone(&tz)
+                .format_localized(time_format, locale)
+                .to_string();
+            Some((SharedString::from(pretty), SharedString::from(time)))
+        })
+        .collect();
+
+    WatchClock {
+        time: text(time_format),
+        weekday: text("%a"),
+        date: text("%x"),
+        zones,
     }
 }
 
 pub fn create_watch(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig> {
-    let state = WatchState {
-        clock_12h: app.session.config.clock_12h,
+    let mut panel = UiPanel::new(Sizing::default(), |_, _| WatchView {
+        sets_on_watch: app.session.config.sets_on_watch,
+        clock: clock(app),
+        devices: devices(app),
         ..Default::default()
-    };
+    })?;
 
-    let mut panel =
-        GuiPanel::new_from_template(app, WATCH_XML, state, NewGuiPanelParams::default())?;
+    let mut next_clock = Instant::now();
+    panel.on_tick = Some(Box::new(move |view, cx, app| {
+        let now = Instant::now();
+        if now < next_clock {
+            return;
+        }
+        next_clock = now + CLOCK_INTERVAL;
 
-    sets_or_overlays(&mut panel, app);
-
-    panel.on_notify = Some(Box::new({
-        move |panel, app, event_data| {
-            let mut elems_changed = panel.state.overlay_list.on_notify(
-                &mut panel.layout,
-                &mut panel.parser_state,
-                &event_data,
-                &doc_params(panel.doc_extra.as_ref()),
-            )?;
-
-            elems_changed |= panel.state.set_list.on_notify(
-                &mut panel.layout,
-                &mut panel.parser_state,
-                &event_data,
-                &doc_params(panel.doc_extra.as_ref()),
-            )?;
-
-            elems_changed |= panel.state.device_list.on_notify(
-                app,
-                &mut panel.layout,
-                &mut panel.parser_state,
-                &event_data,
-                &doc_params(panel.doc_extra.as_ref()),
-            )?;
-
-            match event_data {
-                OverlayEventData::EditModeChanged(edit_mode) => {
-                    if let Ok(btn_edit_mode) = panel
-                        .parser_state
-                        .fetch_component_as::<ComponentButton>("btn_edit_mode")
-                    {
-                        btn_edit_mode.set_sticky_state(&mut panel.layout.common(), edit_mode);
-                    }
-                }
-                OverlayEventData::SettingsChanged => {
-                    panel.layout.mark_redraw();
-                    sets_or_overlays(panel, app);
-
-                    if app.session.config.clock_12h != panel.state.clock_12h {
-                        panel.state.clock_12h = app.session.config.clock_12h;
-
-                        let clock_root = panel.parser_state.get_widget_id("clock_root")?;
-                        panel.layout.remove_children(clock_root);
-
-                        panel.parser_state.instantiate_template(
-                            &doc_params(panel.doc_extra.as_ref()),
-                            "Clock",
-                            &mut panel.layout,
-                            clock_root,
-                            Default::default(),
-                        )?;
-
-                        elems_changed = true;
-                    }
-                }
-                _ => {}
-            }
-
-            if elems_changed {
-                panel.process_custom_elems(app);
-            }
-
-            Ok(())
+        let clock = clock(app);
+        let devices = devices(app);
+        if view.clock != clock || view.devices != devices {
+            view.clock = clock;
+            view.devices = devices;
+            cx.notify();
         }
     }));
 
-    panel
-        .timers
-        .push(GuiTimer::new(Duration::from_millis(100), 0));
+    panel.on_notify = Some(Box::new(|view, cx, app, event| {
+        match event {
+            OverlayEventData::OverlaysChanged(metas) => {
+                view.overlays = metas
+                    .iter()
+                    .map(|m| WatchOverlay {
+                        id: m.id,
+                        name: m.name.clone(),
+                        title: SharedString::from(
+                            m.title.as_deref().unwrap_or(&m.name).to_string(),
+                        ),
+                        category: m.category,
+                        icon: m.icon.clone(),
+                        visible: m.visible,
+                    })
+                    .collect();
+            }
+            OverlayEventData::VisibleOverlaysChanged(visible) => {
+                for o in &mut view.overlays {
+                    o.visible = visible.contains(&o.id);
+                }
+            }
+            OverlayEventData::ActiveSetChanged(set) => view.current_set = *set,
+            OverlayEventData::NumSetsChanged(num) => view.num_sets = *num,
+            OverlayEventData::EditModeChanged(edit_mode) => view.edit_mode = *edit_mode,
+            OverlayEventData::DevicesChanged => view.devices = devices(app),
+            OverlayEventData::SettingsChanged => {
+                view.sets_on_watch = app.session.config.sets_on_watch;
+                view.clock = clock(app);
+            }
+            _ => return Ok(()),
+        }
+        cx.notify();
+        Ok(())
+    }));
+
+    panel.tick(app)?;
 
     let positioning = Positioning::FollowHand {
         hand: LeftRight::Left,
         lerp: 1.0,
     };
-
-    panel.update_layout(app)?;
 
     Ok(OverlayWindowConfig {
         name: WATCH_NAME.into(),
@@ -151,30 +169,4 @@ pub fn create_watch(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig> {
         global: true,
         ..OverlayWindowConfig::from_backend(Box::new(panel))
     })
-}
-
-fn sets_or_overlays(panel: &mut GuiPanel<WatchState>, app: &mut AppState) {
-    let visible = if app.session.config.sets_on_watch {
-        [false, true]
-    } else {
-        [true, false]
-    };
-
-    let widget = [
-        panel
-            .parser_state
-            .get_widget_id("panels_root")
-            .unwrap_or_default(),
-        panel
-            .parser_state
-            .get_widget_id("sets_root")
-            .unwrap_or_default(),
-    ];
-
-    for i in 0..2 {
-        panel
-            .layout
-            .alterables
-            .set_widget_visible(widget[i], visible[i]);
-    }
 }

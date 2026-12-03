@@ -20,7 +20,6 @@
     clippy::too_many_lines,
     clippy::use_self
 )]
-mod app_misc;
 mod backend;
 mod config;
 mod graphics;
@@ -31,6 +30,7 @@ mod state;
 mod subsystem;
 pub mod system;
 mod test;
+mod ui;
 mod windowing;
 
 use std::{
@@ -126,6 +126,7 @@ fn init_run_params(no_audio: bool, capture_input: bool) -> backend::RunParams {
         load_palette(&config.color_palette),
     )
     .expect("Failed to init Globals, can't proceed");
+    ui::set_globals(wgui_globals.clone());
 
     backend::RunParams {
         wgui_globals,
@@ -173,15 +174,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    if let Some(dir) = std::env::var_os("WAYVR_UI_SNAPSHOT") {
+        // Draws every panel to a PNG file. Needs no VR runtime.
+        let run_params = init_run_params(true, false);
+        ui::run(move || {
+            ui::theme::sync(&run_params.config);
+            if let Err(e) = ui::snapshot::write_all(std::path::Path::new(&dir), &run_params.config)
+            {
+                log::error!("{e:?}");
+            }
+        });
+        return Ok(());
+    }
+
     setup_signal_hooks()?;
 
-    auto_run(&args);
+    // The overlay loop runs inside the UI runtime, which lives on this thread.
+    ui::run(move || {
+        auto_run(&args);
 
-    if RESTART.load(Ordering::Relaxed) {
-        log::warn!("Restarting...");
-        let exe = std::env::current_exe()?;
-        let _ = Command::new(exe).args(restart_args(&args)).spawn();
-    }
+        if RESTART.load(Ordering::Relaxed) {
+            log::warn!("Restarting...");
+            match std::env::current_exe() {
+                Ok(exe) => {
+                    let _ = Command::new(exe).args(restart_args(&args)).spawn();
+                }
+                Err(e) => log::error!("Could not restart: {e:?}"),
+            }
+        }
+    });
 
     Ok(())
 }

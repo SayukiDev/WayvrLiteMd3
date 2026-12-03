@@ -272,6 +272,22 @@ fn def_timezones() -> Vec<String> {
 	}
 }
 
+/// The value of `ui_accent` that follows the desktop's accent color.
+pub const UI_ACCENT_SYSTEM: &str = "System";
+
+fn def_ui_accent() -> Arc<str> {
+	UI_ACCENT_SYSTEM.into()
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, AsRefStr, EnumString, VariantArray)]
+pub enum UiThemeMode {
+	/// Dark or light, whichever the desktop is set to.
+	#[default]
+	System,
+	Dark,
+	Light,
+}
+
 fn def_default() -> Arc<str> {
 	"Default".into()
 }
@@ -446,6 +462,15 @@ pub struct GeneralConfig {
 
 	#[serde(default = "def_default")]
 	pub color_palette: Arc<str>,
+
+	/// Whether the UI is dark or light.
+	#[serde(default)]
+	pub ui_theme_mode: UiThemeMode,
+
+	/// Where the UI's colors come from: `System` for the desktop's accent
+	/// color, or the name of a Material reference theme such as `Ocean`.
+	#[serde(default = "def_ui_accent")]
+	pub ui_accent: Arc<str>,
 
 	#[serde(default)]
 	pub snap_angle_deg: f32,

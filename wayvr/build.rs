@@ -9,6 +9,7 @@ const SHADERS: &[(&str, ShaderKind)] = &[
     ("simple.frag", ShaderKind::Fragment),
     ("wayland.frag", ShaderKind::Fragment),
     ("srgb.frag", ShaderKind::Fragment),
+    ("ui.frag", ShaderKind::Fragment),
 ];
 
 fn main() {

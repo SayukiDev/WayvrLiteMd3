@@ -34,8 +34,9 @@ use crate::{
     windowing::{
         OverlayID, OverlaySelector,
         backend::{OverlayEventData, OverlayMeta},
+        in_view,
         set::OverlayWindowSet,
-        in_view, snap_upright,
+        snap_upright,
         window::{OverlayCategory, OverlayWindowData, save_transform, spawn_transform_from_parent},
     },
 };
@@ -355,10 +356,6 @@ where
                         .log_err("Could not notify SettingsChanged");
                 }
             }
-            OverlayTask::GlobalChange(GlobalChange::Keyboard) => {
-                self.overlays_changed(app)?;
-                self.sets_changed(app);
-            }
             OverlayTask::GlobalChange(GlobalChange::RecreateKeyboard) => {
                 self.recreate_keyboard(app)?;
             }
@@ -372,36 +369,6 @@ where
                         .backend
                         .notify(app, OverlayEventData::KeyboardLayoutsChanged)
                         .log_err("Could not update keymap cycle layouts");
-                }
-            }
-            OverlayTask::GlobalChange(GlobalChange::ColorPalette) => {
-                {
-                    let mut globals = app.wgui_globals.get();
-                    globals.palette =
-                        wlx_common::palette::load_palette(&app.session.config.color_palette);
-                }
-
-                for o in self.overlays.values_mut() {
-                    let _ = o
-                        .config
-                        .backend
-                        .notify(app, OverlayEventData::ColorPaletteRefresh);
-                }
-            }
-            OverlayTask::CleanupOverlays(category) => {
-                let mut ids_to_remove = vec![];
-                for (oid, o) in &self.overlays {
-                    if o.config.category == category {
-                        continue;
-                    }
-                    if o.config.active_state.is_some() {
-                        continue;
-                    }
-                    ids_to_remove.push(oid);
-                }
-
-                for oid in ids_to_remove {
-                    self.remove_by_selector(&OverlaySelector::Id(oid), app);
                 }
             }
             OverlayTask::Modify(sel, f) => {
@@ -1567,7 +1534,13 @@ impl<T> OverlayWindowManager<T> {
                 continue;
             }
             o.config.reset(app, false);
-            let pos = o.config.active_state.as_ref().unwrap().transform.translation;
+            let pos = o
+                .config
+                .active_state
+                .as_ref()
+                .unwrap()
+                .transform
+                .translation;
             if !in_view(&app.input_state.hmd, pos) {
                 o.config.place_at(app, &front);
             }

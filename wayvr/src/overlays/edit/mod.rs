@@ -1,100 +1,128 @@
 use std::{
     any::Any,
-    cell::RefCell,
-    mem::{self, ManuallyDrop},
+    cell::Cell,
+    mem,
     rc::Rc,
     time::{Duration, Instant},
 };
 
-use glam::{Vec2, vec2};
+use glam::Vec2;
+use gpui::{AppContext, Entity};
 use slotmap::Key;
-use wgui::{
-    components::{button::ComponentButton, checkbox::ComponentCheckbox, slider::ComponentSlider},
-    event::{CallbackDataCommon, EventCallback, StyleSetRequest},
-    parser::Fetchable,
-    taffy::Display,
-    widget::EventResult,
-};
-use wlx_common::overlays::{BackendAttrib, BackendAttribValue, MouseTransform};
+use wlx_common::overlays::{BackendAttrib, BackendAttribValue};
 
 use crate::{
     attrib_value,
     backend::{
-        input::HoverResult,
-        task::{OverlayTask, TaskContainer, TaskType},
-    },
-    gui::panel::{
-        GuiPanel, NewGuiPanelParams, OnCustomAttribFunc,
-        button::{BUTTON_EVENT_SUFFIX, BUTTON_EVENTS},
-    },
-    overlays::edit::{
-        lock::InteractLockHandler,
-        mouse::new_mouse_tab_handler,
-        pos::{PosTabState, new_pos_tab_handler},
-        sprite_tab::SpriteTabHandler,
-        tab::ButtonPaneTabSwitcher,
+        input::{Haptics, HoverResult, PointerHit},
+        task::{OverlayTask, TaskType},
     },
     state::AppState,
     subsystem::hid::WheelDelta,
+    ui::{
+        self,
+        panel::{Sizing, UiSurface},
+        views::edit::{EditValues, EditView, MIN_SIZE},
+    },
     windowing::{
         OverlayID, OverlaySelector,
-        backend::{DummyBackend, OverlayBackend, OverlayEventData, RenderResources, ShouldRender},
+        backend::{
+            DummyBackend, FrameMeta, OverlayBackend, OverlayEventData, RenderResources,
+            ShouldRender,
+        },
         window::OverlayWindowConfig,
     },
 };
 
-mod lock;
-mod mouse;
-mod pos;
-mod sprite_tab;
-pub mod tab;
+/// Device pixels per logical pixel of the panel's texture. The texture is
+/// stretched over the overlay, whatever the overlay's own resolution is.
+const PANEL_SCALE: f32 = 2.0;
 
-enum ResizeState {
-    None,
-    Start {
-        overlay_id: OverlayID,
-    },
-    Active {
-        overlay_id: OverlayID,
-        pointer: usize,
-        start_uv: Vec2,
-        last_uv: Vec2,
-        last_extent: [u32; 2],
-    },
+/// Upper bound for the panel's logical size, so that the texture of a very
+/// wide or very tall overlay stays within reason.
+const MAX_LOGICAL: f32 = 3072.0;
+
+/// The edit controls: a view and the surface it is drawn to.
+struct EditPanel {
+    surface: UiSurface,
+    view: Entity<EditView>,
+    /// Set by the view when the resize corner is pressed.
+    resize_pressed: Rc<Cell<bool>>,
 }
 
-struct EditModeState {
-    tasks: Rc<RefCell<TaskContainer>>,
-    id: Rc<RefCell<OverlayID>>,
-    tabs: ButtonPaneTabSwitcher,
-    lock: InteractLockHandler,
-    pos: SpriteTabHandler<PosTabState>,
-    mouse: SpriteTabHandler<MouseTransform>,
-    resize: ResizeState,
-}
+impl EditPanel {
+    fn new() -> anyhow::Result<Self> {
+        let (surface, view) = UiSurface::open(Sizing::Fixed(MIN_SIZE), PANEL_SCALE, |_, cx| {
+            cx.new(|cx| EditView::new(OverlayID::null(), EditValues::default(), cx))
+        })?;
+        let resize_pressed = ui::with_app(|cx| view.read(cx).resize_pressed.clone());
+        Ok(Self {
+            surface,
+            view,
+            resize_pressed,
+        })
+    }
 
-impl EditModeState {
-    fn resize_end(&mut self, app: &mut AppState) {
-        if let ResizeState::Active { overlay_id, .. } =
-            std::mem::replace(&mut self.resize, ResizeState::None)
-        {
-            app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-                OverlaySelector::Id(overlay_id),
-                Box::new(|_app, owc| {
-                    owc.resizing = false;
-                }),
-            )));
+    /// Points the controls at an overlay.
+    fn reset(&self, id: OverlayID, values: EditValues) {
+        let view = self.view.clone();
+        ui::with_app(|cx| view.update(cx, |view, cx| view.reset(id, values, cx)));
+    }
+
+    /// Gives the panel the proportions of an overlay of `extent` pixels.
+    ///
+    /// The controls keep their size relative to the overlay: the panel is
+    /// laid out as if the overlay were just large enough to hold them in
+    /// one direction, and has room to spare in the other.
+    fn fit(&mut self, extent: [u32; 2]) {
+        let size = Vec2::new(extent[0].max(1) as f32, extent[1].max(1) as f32);
+        let scale = (size.x / MIN_SIZE[0]).min(size.y / MIN_SIZE[1]);
+        let logical = (size / scale).round().min(Vec2::splat(MAX_LOGICAL));
+        if !self.surface.logical_size().abs_diff_eq(logical, 0.5) {
+            log::debug!("EditWrapperGui size → {logical} for {extent:?}");
+            self.surface.set_size(logical.into());
         }
+    }
+
+    /// Forgets the pointers, so that nothing stays hovered or pressed while
+    /// the panel waits for its next overlay.
+    fn release(&mut self) {
+        self.surface.leave(0);
+        self.surface.leave(1);
+        self.resize_pressed.set(false);
     }
 }
 
-type EditModeWrapPanel = GuiPanel<EditModeState>;
+/// What the panel shows of an overlay when its editing starts.
+fn edit_values(owc: &OverlayWindowConfig) -> Option<EditValues> {
+    let state = owc.active_state.as_ref()?;
+    Some(EditValues {
+        interactable: state.interactable,
+        grabbable: state.grabbable,
+        positioning: state.positioning,
+        alpha: state.alpha,
+        curvature: state.curvature.unwrap_or(0.0),
+        additive: state.additive,
+        align_to_hmd: state.align_to_hmd,
+        global: owc.global,
+        angle_fade: state.angle_fade,
+        block_input: state.block_input,
+        mouse: attrib_value!(
+            owc.backend.get_attrib(BackendAttrib::MouseTransform),
+            BackendAttribValue::MouseTransform
+        ),
+        resizable: attrib_value!(
+            owc.backend.get_attrib(BackendAttrib::Resizable),
+            BackendAttribValue::Resizable
+        )
+        .unwrap_or(false),
+    })
+}
 
 #[derive(Default)]
 pub struct EditWrapperManager {
-    #[allow(dead_code)]
-    edit_mode: bool,
-    panel_pool: Vec<EditModeWrapPanel>,
+    /// Panels that are not on an overlay at the moment.
+    panel_pool: Vec<EditPanel>,
 }
 
 impl EditWrapperManager {
@@ -107,22 +135,35 @@ impl EditWrapperManager {
         if owc.editing {
             return Ok(());
         }
+        let Some(values) = edit_values(owc) else {
+            log::warn!("EditMode wrap on {}: overlay is not active", owc.name);
+            return Ok(());
+        };
 
         log::debug!("EditMode wrap on {}", owc.name);
-        let mut panel = self.panel_pool.pop();
-        if panel.is_none() {
-            panel = Some(make_edit_panel(app)?);
+        let mut panel = match self.panel_pool.pop() {
+            Some(panel) => panel,
+            None => EditPanel::new()?,
+        };
+        panel.reset(id, values);
+
+        // Draw the controls for this overlay right away, so that the first
+        // frame does not show what the panel looked like on its last one.
+        let extent = owc.backend.frame_meta().map(|meta| meta.extent);
+        if let Some(extent) = extent {
+            panel.fit(extent);
         }
-        let mut panel = panel.unwrap();
-        reset_panel(&mut panel, id, owc)?;
+        panel.surface.tick(app)?;
 
         let inner = mem::replace(&mut owc.backend, Box::new(DummyBackend {}));
 
         owc.backend = Box::new(EditModeBackendWrapper {
-            inner: ManuallyDrop::new(inner),
-            panel: ManuallyDrop::new(panel),
-            extent: [0, 0],
-            last_render: Instant::now(),
+            inner,
+            panel,
+            id,
+            resize: None,
+            extent: extent.unwrap_or([0, 0]),
+            wrapped_at: Instant::now(),
             can_render_inner: false,
         });
         owc.editing = true;
@@ -141,78 +182,111 @@ impl EditWrapperManager {
 
         log::debug!("EditMode unwrap on {}", owc.name);
         let wrapper = mem::replace(&mut owc.backend, Box::new(DummyBackend {}));
-        let mut wrapper: Box<dyn Any> = wrapper;
+        let wrapper: Box<dyn Any> = wrapper;
         let wrapper = wrapper
-            .downcast_mut::<EditModeBackendWrapper>()
+            .downcast::<EditModeBackendWrapper>()
+            .ok()
             .expect("Wrong type to unwrap");
+        let EditModeBackendWrapper {
+            mut panel,
+            inner,
+            resize,
+            ..
+        } = *wrapper;
 
-        let panel = unsafe { ManuallyDrop::take(&mut wrapper.panel) };
+        if resize.is_some() {
+            owc.resizing = false;
+        }
+        panel.release();
+        ui::drain(app);
         self.panel_pool.push(panel);
 
-        let inner = unsafe { ManuallyDrop::take(&mut wrapper.inner) };
         owc.backend = inner;
         owc.editing = false;
 
         owc.backend.resume(app)
-
-        // wrapper is destroyed with nothing left inside
     }
 }
 
-pub struct EditModeBackendWrapper {
-    panel: ManuallyDrop<EditModeWrapPanel>,
-    inner: ManuallyDrop<Box<dyn OverlayBackend>>,
+/// A resize in progress: the corner was pressed and is being dragged.
+struct Resize {
+    pointer: usize,
+    start_uv: Vec2,
+    last_uv: Vec2,
+    last_extent: [u32; 2],
+}
 
+/// Shows an overlay's own content with the edit controls on top of it.
+pub struct EditModeBackendWrapper {
+    panel: EditPanel,
+    inner: Box<dyn OverlayBackend>,
+    id: OverlayID,
+    resize: Option<Resize>,
+
+    /// Size of the last rendered frame.
     extent: [u32; 2],
-    last_render: Instant,
+    wrapped_at: Instant,
     can_render_inner: bool,
 }
 
-impl OverlayBackend for EditModeBackendWrapper {
-    fn init(&mut self, app: &mut crate::state::AppState) -> anyhow::Result<()> {
-        self.inner.init(app)?;
-        self.panel.init(app)
-    }
-    fn pause(&mut self, app: &mut crate::state::AppState) -> anyhow::Result<()> {
-        self.inner.pause(app)?;
-        self.panel.pause(app)
-    }
-    fn resume(&mut self, app: &mut crate::state::AppState) -> anyhow::Result<()> {
-        self.inner.resume(app)?;
-        self.panel.resume(app)
-    }
-    fn should_render(&mut self, app: &mut crate::state::AppState) -> anyhow::Result<ShouldRender> {
-        {
-            let mut local_tasks = self.panel.state.tasks.borrow_mut();
-            app.tasks.transfer_from(&mut local_tasks);
+impl EditModeBackendWrapper {
+    fn resize_end(&mut self, app: &mut AppState) {
+        if self.resize.take().is_some() {
+            app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
+                OverlaySelector::Id(self.id),
+                Box::new(|_app, owc| {
+                    owc.resizing = false;
+                }),
+            )));
         }
+    }
+}
 
+impl OverlayBackend for EditModeBackendWrapper {
+    fn init(&mut self, app: &mut AppState) -> anyhow::Result<()> {
+        self.inner.init(app)
+    }
+
+    fn pause(&mut self, app: &mut AppState) -> anyhow::Result<()> {
+        self.inner.pause(app)
+    }
+
+    fn resume(&mut self, app: &mut AppState) -> anyhow::Result<()> {
+        self.inner.resume(app)?;
+        self.panel.surface.request_redraw();
+        Ok(())
+    }
+
+    fn should_render(&mut self, app: &mut AppState) -> anyhow::Result<ShouldRender> {
         let inner = self.inner.should_render(app)?;
 
         if !matches!(inner, ShouldRender::Unable)
-            && let Some(ref frame_meta) = self.inner.frame_meta()
+            && let Some(frame_meta) = self.inner.frame_meta()
         {
-            let (width_px, height_px) = frame_meta.extent.into();
-
-            let new_size = vec2(width_px as _, height_px as _);
-            if !self.panel.max_size.abs_diff_eq(new_size, 0.1) {
-                log::debug!("EditWrapperGui size {} → {new_size}", self.panel.max_size);
-                self.panel.max_size = new_size;
-
-                let gui_scale = (new_size.x / 750.0).min(new_size.y / 300.0);
-                self.panel.gui_scale = (gui_scale * 4.0).round() / 4.0;
-                self.panel.update_layout(app)?;
+            // The panel is not shown while the overlay is being resized, so
+            // it only follows the new size once that is over.
+            if self.resize.is_none() {
+                self.panel.fit(frame_meta.extent);
             }
-
             self.can_render_inner = true;
         } else {
             self.can_render_inner = false;
-            if self.last_render.elapsed() < Duration::from_millis(100) {
+            // Give the overlay a moment to come up with its first frame
+            // before showing the controls without it.
+            if self.wrapped_at.elapsed() < Duration::from_millis(100) {
                 return Ok(ShouldRender::Unable);
             }
         }
 
-        let panel = self.panel.should_render(app)?;
+        let changed = self.panel.surface.tick(app)?;
+        ui::drain(app);
+        let panel = if !self.panel.surface.has_frame() {
+            ShouldRender::Unable
+        } else if changed {
+            ShouldRender::Should
+        } else {
+            ShouldRender::Can
+        };
 
         #[allow(clippy::match_same_arms)]
         Ok(match (inner, panel) {
@@ -220,55 +294,38 @@ impl OverlayBackend for EditModeBackendWrapper {
             (ShouldRender::Should, ShouldRender::Can) => ShouldRender::Should,
             (ShouldRender::Can, ShouldRender::Should) => ShouldRender::Should,
             (ShouldRender::Can, ShouldRender::Can) => ShouldRender::Can,
-            // only if last render was more than 100ms ago.
+            // the overlay has nothing to show, but the controls changed
             (ShouldRender::Unable, ShouldRender::Should) => ShouldRender::Should,
             _ => ShouldRender::Unable,
         })
     }
-    fn render(
-        &mut self,
-        app: &mut crate::state::AppState,
-        rdr: &mut RenderResources,
-    ) -> anyhow::Result<()> {
+
+    fn render(&mut self, app: &mut AppState, rdr: &mut RenderResources) -> anyhow::Result<()> {
         if self.can_render_inner {
             self.inner.render(app, rdr)?;
         }
 
-        // during resize, just fade the color
-        if matches!(self.panel.state.resize, ResizeState::None) {
-            self.panel.render(app, rdr)?;
-            // `GuiPanel` is not stereo-aware, so just render the same pass twice
-            if rdr.cmd_bufs.len() > 1 {
-                rdr.cmd_bufs.reverse();
-                self.panel.render(app, rdr)?;
-                rdr.cmd_bufs.reverse();
-            }
+        // While resizing, only the overlay's own content is shown.
+        if self.resize.is_none() {
+            let rect = [0.0, 0.0, rdr.extent[0] as f32, rdr.extent[1] as f32];
+            self.panel.surface.draw(app, rdr, rect, true)?;
         }
 
         self.extent = rdr.extent;
 
         Ok(())
     }
-    fn frame_meta(&mut self) -> Option<crate::windowing::backend::FrameMeta> {
+
+    fn frame_meta(&mut self) -> Option<FrameMeta> {
         self.inner.frame_meta()
     }
-    fn on_hover(
-        &mut self,
-        app: &mut crate::state::AppState,
-        hit: &crate::backend::input::PointerHit,
-    ) -> HoverResult {
+
+    fn on_hover(&mut self, app: &mut AppState, hit: &PointerHit) -> HoverResult {
         // pass through hover events to force pipewire to capture frames for us
         let _ = self.inner.on_hover(app, hit);
-        let res = self.panel.on_hover(app, hit);
 
-        match &mut self.panel.state.resize {
-            ResizeState::Active {
-                overlay_id,
-                pointer,
-                start_uv,
-                last_uv,
-                last_extent,
-            } if *pointer == hit.pointer => {
+        if let Some(resize) = self.resize.as_mut() {
+            if resize.pointer == hit.pointer {
                 fn lerp_u32(a: [u32; 2], b: [u32; 2], t: f32) -> [u32; 2] {
                     [
                         (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t).round() as u32,
@@ -277,432 +334,97 @@ impl OverlayBackend for EditModeBackendWrapper {
                 }
 
                 // freshest extent we can get is from last frame, so use uv from that frame
-                let want_extent = resize_centered_from_uv(*start_uv, *last_uv, self.extent);
+                let want_extent =
+                    resize_centered_from_uv(resize.start_uv, resize.last_uv, self.extent);
 
                 app.tasks
                     .enqueue(TaskType::Overlay(OverlayTask::ResizeOverlay(
-                        OverlaySelector::Id(*overlay_id),
-                        lerp_u32(*last_extent, want_extent, 0.33),
+                        OverlaySelector::Id(self.id),
+                        lerp_u32(resize.last_extent, want_extent, 0.33),
                     )));
 
-                *last_uv = hit.uv;
-                *last_extent = self.extent;
+                resize.last_uv = hit.uv;
+                resize.last_extent = self.extent;
             }
-            _ => {}
+            // The controls are hidden, so they get no pointer either.
+            return HoverResult::consume();
         }
 
-        res
+        // The controls cover the whole overlay, so they take every pointer.
+        self.panel.surface.hover(hit.pointer, hit.uv);
+        ui::drain(app);
+
+        HoverResult {
+            consume: true,
+            haptics: ui::take_haptic().then_some(Haptics {
+                intensity: 0.1,
+                duration: 0.01,
+                frequency: 5.0,
+            }),
+        }
     }
-    fn on_left(&mut self, app: &mut crate::state::AppState, pointer: usize) {
-        self.panel.state.resize_end(app);
+
+    fn on_left(&mut self, app: &mut AppState, pointer: usize) {
+        self.resize_end(app);
 
         self.inner.on_left(app, pointer);
-        self.panel.on_left(app, pointer);
+        self.panel.surface.leave(pointer);
+        ui::drain(app);
     }
-    fn on_pointer(
-        &mut self,
-        app: &mut crate::state::AppState,
-        hit: &crate::backend::input::PointerHit,
-        pressed: bool,
-    ) {
-        self.panel.on_pointer(app, hit, pressed);
 
-        if let ResizeState::Start { overlay_id } = &mut self.panel.state.resize {
+    fn on_pointer(&mut self, app: &mut AppState, hit: &PointerHit, pressed: bool) {
+        self.panel
+            .surface
+            .button(hit.pointer, hit.uv, hit.mode, pressed);
+        ui::drain(app);
+
+        if !pressed {
+            // The press that started a resize may be released anywhere.
+            self.panel.resize_pressed.set(false);
+            if self
+                .resize
+                .as_ref()
+                .is_some_and(|resize| resize.pointer == hit.pointer)
+            {
+                self.resize_end(app);
+            }
+        } else if self.panel.resize_pressed.take() && self.resize.is_none() {
             app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-                OverlaySelector::Id(*overlay_id),
+                OverlaySelector::Id(self.id),
                 Box::new(|_app, owc| {
                     owc.resizing = true;
                 }),
             )));
 
-            let last_uv = hit.uv;
-            self.panel.state.resize = ResizeState::Active {
-                overlay_id: *overlay_id,
+            self.resize = Some(Resize {
                 pointer: hit.pointer,
-                start_uv: last_uv,
-                last_uv,
+                start_uv: hit.uv,
+                last_uv: hit.uv,
                 last_extent: self.extent,
-            };
+            });
         }
     }
-    fn on_scroll(
-        &mut self,
-        app: &mut crate::state::AppState,
-        hit: &crate::backend::input::PointerHit,
-        delta: WheelDelta,
-    ) {
-        self.panel.on_scroll(app, hit, delta);
+
+    fn on_scroll(&mut self, app: &mut AppState, hit: &PointerHit, delta: WheelDelta) {
+        self.panel.surface.scroll(hit.uv, delta);
+        ui::drain(app);
     }
+
     fn notify(&mut self, app: &mut AppState, event_data: OverlayEventData) -> anyhow::Result<()> {
-        self.panel.notify(app, event_data.clone())?;
         self.inner.notify(app, event_data)
     }
+
     fn get_interaction_transform(&mut self) -> Option<glam::Affine2> {
         self.inner.get_interaction_transform()
     }
+
     fn get_attrib(&self, attrib: BackendAttrib) -> Option<BackendAttribValue> {
         self.inner.get_attrib(attrib)
     }
+
     fn set_attrib(&mut self, app: &mut AppState, value: BackendAttribValue) -> bool {
         self.inner.set_attrib(app, value)
     }
-}
-
-#[allow(clippy::too_many_lines)]
-fn make_edit_panel(app: &mut AppState) -> anyhow::Result<EditModeWrapPanel> {
-    let state = EditModeState {
-        id: Rc::new(RefCell::new(OverlayID::null())),
-        tasks: Rc::new(RefCell::new(TaskContainer::new())),
-        tabs: ButtonPaneTabSwitcher::default(),
-        lock: InteractLockHandler::default(),
-        pos: SpriteTabHandler::default(),
-        mouse: SpriteTabHandler::default(),
-        resize: ResizeState::None,
-    };
-
-    let on_custom_attrib: OnCustomAttribFunc = Box::new(move |layout, parser, attribs, _app| {
-        let Ok(button) = parser
-            .fetch_component_from_widget_id_as::<ComponentButton>(&layout.state, attribs.widget_id)
-        else {
-            return;
-        };
-
-        for (name, kind, test_button, test_duration) in &BUTTON_EVENTS {
-            for suffix in BUTTON_EVENT_SUFFIX {
-                let name = &format!("{name}{suffix}");
-                let Some(action) = attribs.get_value(name) else {
-                    break;
-                };
-
-                let mut args = action.split_whitespace();
-                let Some(command) = args.next() else {
-                    continue;
-                };
-
-                let button = button.clone();
-
-                let callback: EventCallback<AppState, EditModeState> = match command {
-                    "::EditModeToggleLock" => Box::new(move |common, data, app, state| {
-                        if !test_button(data) || !test_duration(&button, app) {
-                            return Ok(EventResult::Pass);
-                        }
-
-                        let sel = OverlaySelector::Id(*state.id.borrow());
-                        let task = state.lock.toggle(common);
-                        app.tasks
-                            .enqueue(TaskType::Overlay(OverlayTask::Modify(sel, task)));
-                        Ok(EventResult::Consumed)
-                    }),
-                    "::EditModeToggleGrab" => Box::new(move |_common, data, app, state| {
-                        if !test_button(data) || !test_duration(&button, app) {
-                            return Ok(EventResult::Pass);
-                        }
-
-                        let sel = OverlaySelector::Id(*state.id.borrow());
-                        app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-                            sel,
-                            Box::new(|_app, owc| {
-                                let state = owc.active_state.as_mut().unwrap(); //want panic
-                                state.grabbable = !state.grabbable;
-                            }),
-                        )));
-                        Ok(EventResult::Consumed)
-                    }),
-                    "::EditModeTab" => {
-                        let tab_name = args.next().unwrap().to_owned();
-                        Box::new(move |common, data, app, state| {
-                            if !test_button(data) || !test_duration(&button, app) {
-                                return Ok(EventResult::Pass);
-                            }
-
-                            state.tabs.tab_button_clicked(common, &tab_name);
-                            Ok(EventResult::Consumed)
-                        })
-                    }
-                    "::EditModeSetPos" => {
-                        let key = args.next().unwrap().to_owned();
-                        Box::new(move |common, data, app, state| {
-                            if !test_button(data) || !test_duration(&button, app) {
-                                return Ok(EventResult::Pass);
-                            }
-
-                            let sel = OverlaySelector::Id(*state.id.borrow());
-                            let task = state.pos.button_clicked(common, &key);
-                            app.tasks
-                                .enqueue(TaskType::Overlay(OverlayTask::Modify(sel, task)));
-                            Ok(EventResult::Consumed)
-                        })
-                    }
-                    "::EditModeSetMouse" => {
-                        let key = args.next().unwrap().to_owned();
-                        Box::new(move |common, data, app, state| {
-                            if !test_button(data) || !test_duration(&button, app) {
-                                return Ok(EventResult::Pass);
-                            }
-
-                            let sel = OverlaySelector::Id(*state.id.borrow());
-                            let task = state.mouse.button_clicked(common, &key);
-                            app.tasks
-                                .enqueue(TaskType::Overlay(OverlayTask::Modify(sel, task)));
-                            Ok(EventResult::Consumed)
-                        })
-                    }
-                    "::EditModeDelete" => Box::new(move |_common, data, app, state| {
-                        if !test_button(data) || !test_duration(&button, app) {
-                            return Ok(EventResult::Pass);
-                        }
-
-                        app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-                            OverlaySelector::Id(*state.id.borrow()),
-                            Box::new(move |_app, owc| {
-                                owc.active_state = None;
-                            }),
-                        )));
-                        Ok(EventResult::Consumed)
-                    }),
-                    "::EditModeResizeStart" => Box::new(move |_common, data, app, state| {
-                        if !test_button(data) || !test_duration(&button, app) {
-                            return Ok(EventResult::Pass);
-                        }
-                        state.resize = ResizeState::Start {
-                            overlay_id: *state.id.borrow(),
-                        };
-                        Ok(EventResult::Consumed)
-                    }),
-                    "::EditModeResizeStop" => Box::new(move |_common, data, app, state| {
-                        if !test_button(data) || !test_duration(&button, app) {
-                            return Ok(EventResult::Pass);
-                        }
-                        state.resize_end(app);
-                        Ok(EventResult::Consumed)
-                    }),
-                    _ => return,
-                };
-
-                let id = layout.add_event_listener(attribs.widget_id, *kind, callback);
-                log::debug!("Registered {action} on {:?} as {id:?}", attribs.widget_id);
-            }
-        }
-    });
-
-    let mut panel = GuiPanel::new_from_template(
-        app,
-        "gui/edit.xml",
-        state,
-        NewGuiPanelParams {
-            on_custom_attrib: Some(on_custom_attrib),
-            resize_to_parent: true,
-            ..Default::default()
-        },
-    )?;
-
-    panel.state.pos = new_pos_tab_handler(&mut panel)?;
-    panel.state.mouse = new_mouse_tab_handler(&mut panel)?;
-    panel.state.lock = InteractLockHandler::new(&mut panel)?;
-    panel.state.tabs =
-        ButtonPaneTabSwitcher::new(&mut panel, &["none", "pos", "alpha", "curve", "mouse"])?;
-
-    set_up_checkbox(&mut panel, "additive_box", cb_assign_additive)?;
-    set_up_checkbox(&mut panel, "align_box", cb_assign_align)?;
-    set_up_checkbox(&mut panel, "global_box", cb_assign_global)?;
-    set_up_checkbox(&mut panel, "angle_fade_box", cb_assign_angle_fade)?;
-    set_up_checkbox(&mut panel, "block_input_box", cb_assign_block_input)?;
-    set_up_slider(&mut panel, "lerp_slider", cb_assign_lerp)?;
-    set_up_slider(&mut panel, "alpha_slider", cb_assign_alpha)?;
-    set_up_slider(&mut panel, "curve_slider", cb_assign_curve)?;
-
-    Ok(panel)
-}
-
-fn reset_panel(
-    panel: &mut EditModeWrapPanel,
-    id: OverlayID,
-    owc: &mut OverlayWindowConfig,
-) -> anyhow::Result<()> {
-    *panel.state.id.borrow_mut() = id;
-    let state = owc.active_state.as_mut().unwrap();
-
-    let mut com = panel.layout.common();
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentButton>("top_grab")?;
-    c.set_sticky_state(&mut com, !state.grabbable);
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentSlider>("lerp_slider")?;
-    c.set_value_primary(&mut com, state.positioning.get_lerp().unwrap_or(1.0));
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentSlider>("alpha_slider")?;
-    c.set_value_primary(&mut com, state.alpha);
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentSlider>("curve_slider")?;
-    c.set_value_primary(&mut com, state.curvature.unwrap_or(0.0));
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentCheckbox>("additive_box")?;
-    c.set_checked(&mut com, state.additive);
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentCheckbox>("align_box")?;
-    c.set_checked(&mut com, state.align_to_hmd);
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentCheckbox>("global_box")?;
-    c.set_checked(&mut com, owc.global);
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentCheckbox>("angle_fade_box")?;
-    c.set_checked(&mut com, state.angle_fade);
-
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentCheckbox>("block_input_box")?;
-    c.set_checked(&mut com, state.block_input);
-
-    panel.state.pos.reset(&mut com, &state.positioning.into());
-    panel.state.lock.reset(&mut com, state.interactable);
-    panel.state.tabs.reset(&mut com);
-
-    if let Some(mouse) = attrib_value!(
-        owc.backend.get_attrib(BackendAttrib::MouseTransform),
-        BackendAttribValue::MouseTransform
-    ) {
-        panel.state.tabs.set_tab_visible(&mut com, "mouse", true);
-        panel.state.mouse.reset(&mut com, &mouse);
-    } else {
-        panel.state.tabs.set_tab_visible(&mut com, "mouse", false);
-    }
-
-    let resizable = attrib_value!(
-        owc.backend.get_attrib(BackendAttrib::Resizable),
-        BackendAttribValue::Resizable
-    )
-    .unwrap_or(false);
-    let c = panel
-        .parser_state
-        .fetch_component_as::<ComponentButton>("resize_corner")?;
-    let common = CallbackDataCommon {
-        state: &panel.layout.state,
-        alterables: &mut panel.layout.alterables,
-    };
-    common.alterables.set_style(
-        c.get_rect(),
-        StyleSetRequest::Display(if resizable {
-            Display::Block
-        } else {
-            Display::None
-        }),
-    );
-
-    Ok(())
-}
-
-const fn cb_assign_lerp(_app: &mut AppState, owc: &mut OverlayWindowConfig, lerp: f32) {
-    owc.dirty = true;
-    let active_state = owc.active_state.as_mut().unwrap();
-    active_state.positioning = active_state.positioning.with_lerp(lerp);
-}
-
-const fn cb_assign_alpha(_app: &mut AppState, owc: &mut OverlayWindowConfig, alpha: f32) {
-    owc.dirty = true;
-    owc.active_state.as_mut().unwrap().alpha = alpha;
-}
-
-fn cb_assign_curve(_app: &mut AppState, owc: &mut OverlayWindowConfig, curvature: f32) {
-    owc.dirty = true;
-    owc.active_state.as_mut().unwrap().curvature = if curvature < 0.005 {
-        None
-    } else {
-        Some(curvature)
-    };
-}
-
-const fn cb_assign_additive(_app: &mut AppState, owc: &mut OverlayWindowConfig, additive: bool) {
-    owc.dirty = true;
-    owc.active_state.as_mut().unwrap().additive = additive;
-}
-
-const fn cb_assign_align(_app: &mut AppState, owc: &mut OverlayWindowConfig, align: bool) {
-    owc.dirty = true;
-    let active_state = owc.active_state.as_mut().unwrap();
-    active_state.align_to_hmd = align;
-}
-
-const fn cb_assign_global(_app: &mut AppState, owc: &mut OverlayWindowConfig, global: bool) {
-    owc.global = global;
-}
-
-const fn cb_assign_angle_fade(
-    _app: &mut AppState,
-    owc: &mut OverlayWindowConfig,
-    angle_fade: bool,
-) {
-    owc.active_state.as_mut().unwrap().angle_fade = angle_fade;
-}
-
-const fn cb_assign_block_input(
-    _app: &mut AppState,
-    owc: &mut OverlayWindowConfig,
-    block_input: bool,
-) {
-    owc.active_state.as_mut().unwrap().block_input = block_input;
-}
-
-fn set_up_slider(
-    panel: &mut EditModeWrapPanel,
-    id: &str,
-    callback: fn(&mut AppState, &mut OverlayWindowConfig, f32),
-) -> anyhow::Result<()> {
-    let slider = panel
-        .parser_state
-        .fetch_component_as::<ComponentSlider>(id)?;
-    let tasks = panel.state.tasks.clone();
-    let overlay_id = panel.state.id.clone();
-    slider.on_value_changed(Box::new(move |_common, e| {
-        let mut tasks = tasks.borrow_mut();
-        let e_value = e.value;
-
-        tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-            OverlaySelector::Id(*overlay_id.borrow()),
-            Box::new(move |app, owc| callback(app, owc, e_value)),
-        )));
-    }));
-
-    Ok(())
-}
-
-fn set_up_checkbox(
-    panel: &mut EditModeWrapPanel,
-    id: &str,
-    callback: fn(&mut AppState, &mut OverlayWindowConfig, bool),
-) -> anyhow::Result<()> {
-    let checkbox = panel
-        .parser_state
-        .fetch_component_as::<ComponentCheckbox>(id)?;
-    let tasks = panel.state.tasks.clone();
-    let overlay_id = panel.state.id.clone();
-    checkbox.on_toggle(Box::new(move |_common, e| {
-        let mut tasks = tasks.borrow_mut();
-        let e_checked = e.checked;
-
-        tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
-            OverlaySelector::Id(*overlay_id.borrow()),
-            Box::new(move |app, owc| callback(app, owc, e_checked)),
-        )));
-        Ok(())
-    }));
-
-    Ok(())
 }
 
 pub fn resize_centered_from_uv(grab_uv: Vec2, cur_uv: Vec2, cur_extent: [u32; 2]) -> [u32; 2] {

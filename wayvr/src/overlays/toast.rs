@@ -8,15 +8,9 @@ use std::{
     time::Instant,
 };
 
-use anyhow::Context;
-use glam::{Affine3A, Mat4, Quat, Vec2, Vec3, vec3};
-use wgui::{
-    animation::{Animation, AnimationDuration, AnimationEasing, AnimationStartDelay},
-    color::WguiColorName,
-    i18n::{I18n, Translation},
-    parser::Fetchable,
-    widget::{label::WidgetLabel, rectangle::WidgetRectangle},
-};
+use glam::{Affine3A, Quat, Vec3, vec3};
+use gpui::SharedString;
+use wgui::i18n::{I18n, Translation};
 use wlx_common::{
     common::LeftRight,
     overlays::{ToastDisplayMethod, ToastTopic},
@@ -25,15 +19,26 @@ use wlx_common::{
 
 use crate::{
     backend::task::{OverlayTask, SpawnPos, TaskType},
-    gui::panel::{GuiPanel, NewGuiPanelParams, OnCustomIdFunc},
     state::AppState,
+    ui::{
+        kit::DP_TO_METERS,
+        panel::{Sizing, UiPanel},
+        views::toast::ToastView,
+    },
     windowing::{
-        OverlaySelector, PIXELS_TO_METERS, Z_ORDER_TOAST,
+        OverlaySelector, Z_ORDER_TOAST,
         window::{OverlayLifetime, OverlayWindowConfig},
     },
 };
 
 pub static TOAST_NAME: LazyLock<Arc<str>> = LazyLock::new(|| "toast".into());
+
+/// How much of its lifetime a toast has to lose before the bar that shows
+/// the remaining time is drawn again.
+const REMAINING_STEP: f32 = 1.0 / 400.0;
+
+/// How long the change to and from the paused look takes.
+const PAUSED_FADE_SECONDS: f32 = 0.25;
 
 // D-bus notification IDs are non-null u32
 static TOAST_ID_COUNTER: AtomicU32 = AtomicU32::new(1);
@@ -390,156 +395,53 @@ fn new_toast(toast: BakedToast, app: &mut AppState) -> Option<OverlayWindowConfi
             0.0
         };
 
-    let title = Translation::from_raw_text(toast.title_raw.as_ref());
-    let body = Translation::from_raw_text(toast.body_raw.as_ref());
-
-    let on_custom_id: OnCustomIdFunc<()> =
-        Box::new(move |id, widget, _doc_params, layout, _parser_state, ()| {
-            if &*id == "label_title" {
-                let mut label = layout
-                    .state
-                    .widgets
-                    .get_as::<WidgetLabel>(widget)
-                    .context("toast.xml: missing element with id: label_title")?;
-                let mut globals = layout.state.globals.get();
-                label.set_text_simple(&mut globals, title.clone());
-            }
-            if &*id == "label_body" {
-                let mut label = layout
-                    .state
-                    .widgets
-                    .get_as::<WidgetLabel>(widget)
-                    .context("toast.xml: missing element with id: label_body")?;
-                let mut globals = layout.state.globals.get();
-                label.set_text_simple(&mut globals, body.clone());
-            }
-            Ok(())
-        });
-
-    let mut panel = GuiPanel::new_from_template(
-        app,
-        "gui/toast.xml",
-        (),
-        NewGuiPanelParams {
-            on_custom_id: Some(on_custom_id),
-            ..Default::default()
-        },
-    )
+    let mut panel = UiPanel::new(Sizing::default(), |_, _| ToastView {
+        animate: toast.params.animate,
+        ..ToastView::new(
+            SharedString::from(toast.title_raw.to_string()),
+            SharedString::from(toast.body_raw.to_string()),
+        )
+    })
     .inspect_err(|e| log::error!("Could not create toast: {e:?}"))
     .ok()?;
 
-    let id_rect = panel.parser_state.get_widget_id("rect").ok()?;
-    let id_rect_separator = panel.parser_state.get_widget_id("rect_separator").ok()?;
-    let base_border_color = panel
-        .layout
-        .state
-        .widgets
-        .get_as::<WidgetRectangle>(id_rect)?
-        .get_border_color();
-    let paused_border_color = WguiColorName::Primary.to_wgui_color();
-    let mut last_progress = 1.0;
-    let mut paused_border_mix = 0.0f32;
+    panel.on_lifetime_update = Some(Box::new(|view, cx, update| {
+        let mut changed = false;
 
-    panel.on_lifetime_update = Some(Box::new(move |panel, update| {
-        let progress = update.progress();
-        if (progress - last_progress).abs() > f32::EPSILON {
-            if let Some(widget) = panel.layout.state.widgets.get(id_rect_separator).cloned() {
-                widget.state().data.transform = Mat4::from_scale(Vec3::new(progress, 1.0, 1.0));
-                panel.layout.alterables.mark_redraw();
-            }
-            last_progress = progress;
+        // The bar is redrawn once it would move by a visible amount.
+        let remaining = update.progress();
+        if (remaining - view.remaining).abs() > REMAINING_STEP
+            || (remaining <= 0.0 && view.remaining > 0.0)
+        {
+            view.remaining = remaining;
+            changed = true;
         }
 
-        let target_mix = if update.paused { 1.0 } else { 0.0 };
-        let fade_duration = (0.25 * panel.layout.state.theme.animation_mult).max(0.001);
-        let step = update.elapsed / fade_duration;
-        let new_mix = if target_mix > paused_border_mix {
-            (paused_border_mix + step).min(target_mix)
+        // Fade towards the paused look while the toast is looked at, and
+        // back when it is not.
+        let target = if update.paused { 1.0 } else { 0.0 };
+        let step = update.elapsed / PAUSED_FADE_SECONDS;
+        let paused = if target > view.paused {
+            (view.paused + step).min(target)
         } else {
-            (paused_border_mix - step).max(target_mix)
+            (view.paused - step).max(target)
         };
+        if (paused - view.paused).abs() > f32::EPSILON {
+            view.paused = paused;
+            changed = true;
+        }
 
-        if (new_mix - paused_border_mix).abs() > f32::EPSILON {
-            let border_color = if new_mix <= 0.0 {
-                base_border_color
-            } else if new_mix >= 1.0 {
-                paused_border_color
-            } else {
-                let globals = panel.layout.state.globals.get();
-                base_border_color.lerp(&globals.palette, &paused_border_color, new_mix)
-            };
-
-            if let Some(widget) = panel.layout.state.widgets.get(id_rect).cloned()
-                && let Some(mut rect) = widget.get_as::<WidgetRectangle>()
-            {
-                let mut common = panel.layout.common();
-                rect.set_border_color(&mut common, border_color);
-            }
-            paused_border_mix = new_mix;
+        if changed {
+            cx.notify();
         }
     }));
 
-    // animations
-    if toast.params.animate {
-        let id_div_title = panel.parser_state.get_widget_id("div_title").ok()?;
-        let id_label_body = panel.parser_state.get_widget_id("label_body").ok()?;
-        let id_label_title = panel.parser_state.get_widget_id("label_title").ok()?;
-        let id_sprite_bell = panel.parser_state.get_widget_id("sprite_bell").ok()?;
-
-        // rectangle opacity
-        Animation::effect_rectangle_fade_in(
-            id_rect,
-            AnimationDuration::Seconds(0.5),
-            AnimationEasing::OutQuad,
-        )
-        .submit_l(&mut panel.layout);
-
-        // title animation
-        Animation::effect_slide(
-            id_div_title,
-            AnimationDuration::Seconds(1.0),
-            AnimationEasing::OutQuint,
-            Vec2::new(15.0, 0.0),
-        )
-        .submit_l(&mut panel.layout);
-
-        Animation::effect_label_fade_in(
-            id_label_title,
-            AnimationDuration::Seconds(0.5),
-            AnimationEasing::OutQuad,
-        )
-        .submit_l(&mut panel.layout);
-
-        Animation::effect_sprite_fade_in(
-            id_sprite_bell,
-            AnimationDuration::Seconds(0.5),
-            AnimationEasing::OutQuad,
-        )
-        .submit_l(&mut panel.layout);
-
-        // body animation
-        Animation::effect_slide(
-            id_label_body,
-            AnimationDuration::Seconds(1.0),
-            AnimationEasing::OutQuint,
-            Vec2::new(15.0, 0.0),
-        )
-        .delayed(AnimationStartDelay::Seconds(0.3))
-        .submit_l(&mut panel.layout);
-
-        Animation::effect_label_fade_in(
-            id_label_body,
-            AnimationDuration::Seconds(0.5),
-            AnimationEasing::OutQuint,
-        )
-        .delayed(AnimationStartDelay::Seconds(0.3))
-        .submit_l(&mut panel.layout);
-    }
-
+    // Draws the toast once, which also gives the panel its size.
     panel
-        .update_layout(app)
-        .context("layout update failed")
+        .tick(app)
+        .inspect_err(|e| log::error!("Could not draw toast: {e:?}"))
         .ok()?;
+    let width = panel.surface.logical_size().x;
 
     Some(OverlayWindowConfig {
         name: TOAST_NAME.clone(),
@@ -547,7 +449,7 @@ fn new_toast(toast: BakedToast, app: &mut AppState) -> Option<OverlayWindowConfi
             positioning,
             alpha: toast.params.opacity,
             transform: Affine3A::from_scale_rotation_translation(
-                Vec3::ONE * panel.layout.content_size.x * PIXELS_TO_METERS,
+                Vec3::ONE * width * DP_TO_METERS,
                 spawn_rotation,
                 spawn_point,
             ),

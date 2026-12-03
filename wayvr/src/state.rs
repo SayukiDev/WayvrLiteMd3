@@ -5,11 +5,9 @@ use serde::{Deserialize, Serialize};
 use smallvec::{SmallVec, smallvec};
 #[cfg(feature = "pipewire")]
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use wgui::log::LogErr;
-use wgui::theme::WguiTheme;
-use wgui::{gfx::WGfx, globals::WguiGlobals, renderer::context::SharedContext as WSharedContext};
+use wgui::{gfx::WGfx, globals::WguiGlobals};
 #[cfg(feature = "pipewire")]
 use wlx_capture::pipewire::ScreenCastManager;
 #[cfg(feature = "pipewire")]
@@ -46,8 +44,6 @@ pub struct AppState {
 
     pub notifications: NotificationManager,
 
-    pub wgui_shared: WSharedContext,
-
     pub executor: wlx_common::async_executor::AsyncExecutor,
 
     pub input_state: InputState,
@@ -56,7 +52,6 @@ pub struct AppState {
     pub anchor_grabbed: bool,
 
     pub wgui_globals: WguiGlobals,
-    pub wgui_theme: Rc<WguiTheme>,
 
     pub dbus: DbusConnector,
 
@@ -99,8 +94,6 @@ impl AppState {
 
         let (hid_provider, mut hid_error) = HidWrapper::new(session.config.input_emulation_method);
 
-        let wgui_shared = WSharedContext::new(gfx_extras.gfx_pool.clone())?;
-
         let mut audio: Box<dyn audio::AudioProvider> = if params.no_audio {
             Box::new(audio::DummyAudioProvider::new())
         } else {
@@ -114,6 +107,30 @@ impl AppState {
                 include_bytes!("res/key_click.mp3"),
             ))?,
         )?;
+
+        // The names are the ones custom sound files in the config folder go by.
+        for (name, bytes) in [
+            (
+                crate::ui::SOUND_HOVER,
+                &include_bytes!("assets/sound/wgui_mouse_enter.mp3")[..],
+            ),
+            (
+                crate::ui::SOUND_PRESS,
+                &include_bytes!("assets/sound/wgui_button_press.mp3")[..],
+            ),
+            (
+                crate::ui::SOUND_RELEASE,
+                &include_bytes!("assets/sound/wgui_button_release.mp3")[..],
+            ),
+        ] {
+            audio.register_sample(
+                name,
+                audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
+                    &format!("sound/{name}.mp3"),
+                    bytes,
+                ))?,
+            )?;
+        }
 
         audio.register_sample(
             "toast",
@@ -139,19 +156,11 @@ impl AppState {
             ))?,
         )?;
 
-        audio.register_wgui_samples(params.wgui_globals.assets_builtin().as_mut())?;
-
-        let mut theme = WguiTheme {
-            animation_mult: 1. / session.config.ui_animation_speed,
-            rounding_mult: session.config.ui_round_multiplier,
-            gradient_intensity: session.config.ui_gradient_intensity,
-        };
-
         let mut desktop_finder = DesktopFinder::new(params.wgui_globals.i18n().get_locale());
         desktop_finder.refresh();
 
         #[cfg(feature = "pipewire")]
-        let screencast_manager = ScreenCastManager::new()
+        let screencast_manager = ScreenCastManager::with_app_id(Some("wayvr"))
             .log_err(
                 // would only fail if session D-bus is unreachable
                 "Could not initialize ScreenCastManager. PipeWire screen capture will not work. Check your D-bus setup.",
@@ -167,12 +176,10 @@ impl AppState {
             gfx_extras,
             hid_provider,
             audio,
-            wgui_shared,
             input_state: InputState::new(),
             screens: smallvec![],
             anchor: Affine3A::IDENTITY,
             anchor_grabbed: false,
-            wgui_theme: Rc::new(theme),
             wgui_globals: params.wgui_globals,
             executor,
             dbus,
@@ -201,6 +208,8 @@ impl AppState {
     }
 
     pub fn tick(&mut self) {
+        crate::ui::theme::sync(&self.session.config);
+        crate::ui::pump();
         while self.executor.try_tick() {}
         self.dbus.tick();
 
