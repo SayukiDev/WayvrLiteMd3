@@ -147,11 +147,28 @@ pub struct ScreenCastManager {
     cleanup: Vec<DbusFuture<()>>,
 
     next_token: u64,
+    app_context: String,
 }
 
 impl ScreenCastManager {
     pub fn new() -> Result<Self, ScreenCastError> {
+        Self::with_app_id(None)
+    }
+
+    /// Like [`Self::new`], but first asks the portal to treat this process as
+    /// the application `app_id`, which must name an installed desktop file.
+    ///
+    /// The portal ties every restore token to an application. For a process
+    /// outside a sandbox it otherwise takes the application from the systemd
+    /// unit the process was started in, so the same program is a different
+    /// application when started from a terminal, from Steam or from a
+    /// launcher, and a token saved by one is refused for the others.
+    pub fn with_app_id(app_id: Option<&str>) -> Result<Self, ScreenCastError> {
         let channel = Channel::get_private(BusType::Session)?;
+        let app_context = app_id
+            .filter(|id| register_app_id(&channel, id))
+            .map_or_else(app_id_from_cgroup, str::to_owned);
+        log::info!("Screen cast portal application: {app_context:?}");
         let conn = Arc::new(SyncConnection::from(channel));
 
         let timeout = Duration::from_secs(120);
@@ -175,7 +192,14 @@ impl ScreenCastManager {
             cleanup: Vec::new(),
 
             next_token: 0,
+            app_context,
         })
+    }
+
+    /// The application the portal takes this process for. Restore tokens are
+    /// only valid for the application that received them.
+    pub fn app_context(&self) -> &str {
+        &self.app_context
     }
 
     pub fn request(
@@ -642,6 +666,90 @@ const CURSOR_HIDDEN: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
 const CURSOR_METADATA: u32 = 4;
 
+/// Registers the connection with the portal as `app_id`. Has to happen before
+/// anything else is sent to the portal on this connection.
+fn register_app_id(channel: &Channel, app_id: &str) -> bool {
+    let msg = match Message::new_method_call(
+        PORTAL_DEST,
+        PORTAL_PATH,
+        "org.freedesktop.host.portal.Registry",
+        "Register",
+    ) {
+        Ok(msg) => msg.append2(app_id, arg::PropMap::new()),
+        Err(e) => {
+            log::warn!("Could not build the portal registration call: {e}");
+            return false;
+        }
+    };
+    match channel.send_with_reply_and_block(msg, Duration::from_secs(5)) {
+        Ok(_) => true,
+        Err(e) => {
+            // Portals older than 1.20 have no registry, and newer ones refuse
+            // an ID without a desktop file.
+            log::warn!(
+                "Could not register with the portal as {app_id:?}, screen selections are \
+                 remembered per launcher instead: {e}"
+            );
+            false
+        }
+    }
+}
+
+/// The application ID the portal derives for an unregistered process, from
+/// the name of its systemd unit: `app[-<launcher>]-<id>-<random>.scope` or
+/// `app[-<launcher>]-<id>[@<random>].service`. Empty if the unit is not named
+/// that way.
+fn app_id_from_cgroup() -> String {
+    std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|cgroup| {
+            let unit = cgroup.lines().next()?.rsplit('/').next()?.trim().to_owned();
+            app_id_from_unit(&unit)
+        })
+        .unwrap_or_default()
+}
+
+fn app_id_from_unit(unit: &str) -> Option<String> {
+    let rest = unit.strip_prefix("app-")?;
+    let rest = if let Some(body) = rest
+        .strip_suffix(".scope")
+        .or_else(|| rest.strip_suffix(".slice"))
+    {
+        &body[..body.rfind('-')?]
+    } else {
+        let body = rest.strip_suffix(".service")?;
+        match body.rfind('@') {
+            Some(at) => &body[..at],
+            None => body.strip_suffix("-autostart").unwrap_or(body),
+        }
+    };
+    // an optional launcher name, such as `gnome` or `flatpak`
+    let rest = match rest.split_once('-') {
+        Some((launcher, id))
+            if !id.is_empty() && launcher.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            id
+        }
+        _ => rest,
+    };
+
+    // systemd writes characters it does not allow in unit names as \xNN
+    let mut id = String::with_capacity(rest.len());
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.as_str().starts_with('x') {
+            let hex: String = chars.as_str().chars().skip(1).take(2).collect();
+            if let Ok(byte) = u8::from_str_radix(&hex, 16) {
+                id.push(byte as char);
+                chars.nth(2);
+                continue;
+            }
+        }
+        id.push(c);
+    }
+    (!id.is_empty()).then_some(id)
+}
+
 fn portal_proxy(
     conn: Arc<SyncConnection>,
     timeout: Duration,
@@ -889,5 +997,31 @@ pub fn screen_cast_select_blocking(
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod app_id_tests {
+    use super::app_id_from_unit;
+
+    #[test]
+    fn units_named_by_launchers() {
+        let id = |unit| app_id_from_unit(unit);
+        assert_eq!(id("app-steam-1234.scope").as_deref(), Some("steam"));
+        assert_eq!(
+            id("app-org.kde.konsole-5a3f.scope").as_deref(),
+            Some("org.kde.konsole")
+        );
+        assert_eq!(
+            id("app-gnome-org.gnome.Terminal-9911.scope").as_deref(),
+            Some("org.gnome.Terminal")
+        );
+        assert_eq!(
+            id(r"app-ovr\x2dbooter@0f3c.service").as_deref(),
+            Some("ovr-booter")
+        );
+        assert_eq!(id("app-foo-autostart.service").as_deref(), Some("foo"));
+        assert_eq!(id("session-2.scope"), None);
+        assert_eq!(id("user@1000.service"), None);
     }
 }
