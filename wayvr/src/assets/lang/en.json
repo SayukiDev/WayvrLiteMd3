@@ -137,6 +137,7 @@
 		"DASHBOARD": "Dashboard",
 		"EDIT_MODE": "Edit Mode",
 		"LONG_PRESS_TO_DELETE_SET": "Hold to delete",
+		"RESET_POSITION": "Reset position",
 		"SWITCH_TO_SET": "Switch to set",
 		"TOGGLE_FOR_CURRENT_SET": "Toggle for current set"
 	},

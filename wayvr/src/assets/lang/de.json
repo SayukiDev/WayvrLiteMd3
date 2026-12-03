@@ -137,6 +137,7 @@
 		"DASHBOARD": "Dashboard",
 		"EDIT_MODE": "Bearbeitungsmodus",
 		"LONG_PRESS_TO_DELETE_SET": "Zum Löschen gedrückt halten",
+		"RESET_POSITION": "Position zurücksetzen",
 		"SWITCH_TO_SET": "Zum Set wechseln",
 		"TOGGLE_FOR_CURRENT_SET": "Aktuelles Set umschalten"
 	},

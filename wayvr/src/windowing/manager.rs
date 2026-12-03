@@ -35,7 +35,7 @@ use crate::{
         OverlayID, OverlaySelector,
         backend::{OverlayEventData, OverlayMeta},
         set::OverlayWindowSet,
-        snap_upright,
+        in_view, snap_upright,
         window::{OverlayCategory, OverlayWindowData, save_transform, spawn_transform_from_parent},
     },
 };
@@ -186,6 +186,15 @@ where
     pub fn handle_task(&mut self, app: &mut AppState, task: OverlayTask) -> anyhow::Result<()> {
         match task {
             OverlayTask::ShowHide => self.show_hide(app),
+            OverlayTask::Recenter => {
+                if self.current_set.is_none() {
+                    // showing a set recenters
+                    self.switch_to_set(app, Some(self.restore_set), false);
+                } else {
+                    self.recenter_anchor(app);
+                }
+                self.visible_overlays_changed(app)?;
+            }
             OverlayTask::ToggleSet(set) => {
                 self.switch_or_toggle_set(app, set);
             }
@@ -193,9 +202,11 @@ where
                 self.switch_to_set(app, maybe_set, false);
             }
             OverlayTask::ResetOverlay(sel) => {
-                if let Some(o) = self.mut_by_selector(&sel) {
+                if let Some(id) = self.id_by_selector(&sel) {
+                    let o = &mut self.overlays[id];
                     let was_active = o.config.is_active();
                     o.config.activate(app, true);
+                    self.show_in_front(app, id, true);
                     if !was_active {
                         self.visible_overlays_changed(app)?;
                     }
@@ -246,9 +257,11 @@ where
                     o.config.dirty = true;
                     o.config.active_state = Some(state);
                     o.config.reset(app, false);
+                    self.show_in_front(app, id, false);
                 } else {
                     // no saved state
                     o.config.activate(app, true);
+                    self.show_in_front(app, id, false);
                 }
                 self.visible_overlays_changed(app)?;
             }
@@ -256,11 +269,11 @@ where
                 self.set_edit_mode(!self.edit_mode, app)?;
             }
             OverlayTask::ToggleDashboard => {
-                if let Some(overlay) =
-                    self.mut_by_selector(&OverlaySelector::Name(DASH_NAME.into()))
-                {
+                if let Some(id) = self.id_by_selector(&OverlaySelector::Name(DASH_NAME.into())) {
+                    let overlay = &mut self.overlays[id];
                     if overlay.config.active_state.is_none() {
                         overlay.config.activate(app, true);
+                        self.show_in_front(app, id, true);
                     } else {
                         overlay.config.deactivate();
                     }
@@ -1328,6 +1341,9 @@ impl<T> OverlayWindowManager<T> {
             self.overlays[oid]
                 .config
                 .activate(app, !spawn_pos.is_fixed_no_realign());
+            if self.initialized && !spawn_pos.is_fixed_no_realign() {
+                self.show_in_front(app, oid, false);
+            }
             self.apply_spawn_pos(app, oid, spawn_pos);
         }
         if !internal && let Err(e) = self.overlays_changed(app) {
@@ -1472,6 +1488,11 @@ impl<T> OverlayWindowManager<T> {
 
         self.save_active_states();
 
+        if self.current_set.is_none() && new_set.is_some() && !keep_transforms {
+            // overlays that come out of hiding show up in front of the user
+            self.recenter_anchor(app);
+        }
+
         if let Some(new_set) = new_set {
             let mut num_overlays = 0;
             let ws = &mut self.sets[new_set];
@@ -1525,11 +1546,72 @@ impl<T> OverlayWindowManager<T> {
         }
     }
 
+    /// Where the anchor goes when it is put back in front of the user.
+    fn front_anchor(&self, app: &AppState) -> Affine3A {
+        snap_upright(app.input_state.hmd, Vec3A::Y) * self.anchor_local
+    }
+
+    /// Moves the anchor, and with it everything positioned relative to it,
+    /// in front of the user.
+    fn recenter_anchor(&mut self, app: &mut AppState) {
+        let front = self.front_anchor(app);
+        app.anchor = front;
+
+        // Global overlays may have been placed on their own while the anchor
+        // was elsewhere, which leaves them off to the side of the new one.
+        for o in self.overlays.values_mut() {
+            if !o.config.global || o.config.category == OverlayCategory::Internal {
+                continue;
+            }
+            if !o.config.active_state.as_ref().is_some_and(follows_anchor) {
+                continue;
+            }
+            o.config.reset(app, false);
+            let pos = o.config.active_state.as_ref().unwrap().transform.translation;
+            if !in_view(&app.input_state.hmd, pos) {
+                o.config.place_at(app, &front);
+            }
+        }
+    }
+
+    /// Makes sure an overlay that was just shown is in front of the user.
+    ///
+    /// An overlay normally shows up at its place in the layout around the
+    /// anchor, but the anchor stays where it was when the user moves or
+    /// turns away. With `force`, the overlay is centered on the user's view
+    /// even when the anchor is still in front of them.
+    fn show_in_front(&mut self, app: &mut AppState, id: OverlayID, force: bool) {
+        let Some(o) = self.overlays.get(id) else {
+            return;
+        };
+        if !o.config.active_state.as_ref().is_some_and(follows_anchor) {
+            return;
+        }
+
+        if in_view(&app.input_state.hmd, app.anchor.translation) {
+            if !force {
+                return;
+            }
+        } else if !app.anchor_grabbed {
+            let others_visible = self.overlays.iter().any(|(oid, o)| {
+                oid != id
+                    && o.config.category != OverlayCategory::Internal
+                    && o.config.active_state.as_ref().is_some_and(follows_anchor)
+            });
+            if !others_visible {
+                // nothing else to disturb, so bring the whole layout along
+                self.recenter_anchor(app);
+                self.overlays[id].config.reset(app, false);
+                return;
+            }
+        }
+
+        let front = self.front_anchor(app);
+        self.overlays[id].config.place_at(app, &front);
+    }
+
     pub fn show_hide(&mut self, app: &mut AppState) {
         if self.current_set.is_none() {
-            let hmd = snap_upright(app.input_state.hmd, Vec3A::Y);
-            app.anchor = hmd * self.anchor_local;
-
             self.switch_to_set(app, Some(self.restore_set), false);
         } else {
             self.switch_to_set(app, None, false);
@@ -1626,4 +1708,11 @@ impl<T> OverlayWindowManager<T> {
 
         Ok(())
     }
+}
+
+const fn follows_anchor(state: &OverlayWindowState) -> bool {
+    matches!(
+        state.positioning,
+        Positioning::Anchored | Positioning::Floating
+    )
 }

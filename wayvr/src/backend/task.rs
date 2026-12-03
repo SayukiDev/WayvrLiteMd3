@@ -96,6 +96,8 @@ pub enum OverlayTask {
     ToggleEditMode,
     ToggleDashboard,
     ShowHide,
+    /// Bring the overlays back in front of the user, showing them if hidden.
+    Recenter,
     CleanupOverlays(OverlayCategory),
     GlobalChange(GlobalChange),
     Modify(OverlaySelector, Box<ModifyOverlayTask>),

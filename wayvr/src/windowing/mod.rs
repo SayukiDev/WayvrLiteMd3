@@ -147,6 +147,21 @@ fn raycast_cylinder(
     Some((t, hit_local.xy()))
 }
 
+/// Whether `point` is close enough to where the user is looking to count as
+/// being in front of them.
+pub fn in_view(hmd: &Affine3A, point: Vec3A) -> bool {
+    const MAX_DISTANCE: f32 = 5.0;
+    // cos of the half angle of the cone around the gaze direction
+    const MIN_DOT: f32 = 0.7;
+
+    let to_point = point - hmd.translation;
+    let distance = to_point.length();
+    if distance > MAX_DISTANCE {
+        return false;
+    }
+    (to_point / distance).dot(-hmd.z_axis.normalize_or_zero()) >= MIN_DOT
+}
+
 pub fn snap_upright(transform: Affine3A, up_dir: Vec3A) -> Affine3A {
     if transform.x_axis.dot(up_dir).abs() < 0.2 {
         let scale = scalar_scale(&transform);

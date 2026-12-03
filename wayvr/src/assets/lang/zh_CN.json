@@ -137,6 +137,7 @@
 		"DASHBOARD": "控制面板",
 		"EDIT_MODE": "编辑模式",
 		"LONG_PRESS_TO_DELETE_SET": "长按以删除",
+		"RESET_POSITION": "重置位置",
 		"SWITCH_TO_SET": "切换至套装",
 		"TOGGLE_FOR_CURRENT_SET": "切换当前集合"
 	},

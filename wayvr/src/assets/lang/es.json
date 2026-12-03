@@ -137,6 +137,7 @@
 		"DASHBOARD": "Panel de control",
 		"EDIT_MODE": "Modo edición",
 		"LONG_PRESS_TO_DELETE_SET": "Mantén presionado para borrar",
+		"RESET_POSITION": "Restablecer posición",
 		"SWITCH_TO_SET": "Cambiar a set",
 		"TOGGLE_FOR_CURRENT_SET": "Alternar set actual"
 	},

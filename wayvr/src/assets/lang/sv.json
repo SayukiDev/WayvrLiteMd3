@@ -137,6 +137,7 @@
 		"DASHBOARD": "Kontrollpanel",
 		"EDIT_MODE": "Redigeringsläge",
 		"LONG_PRESS_TO_DELETE_SET": "Håll för att ta bort",
+		"RESET_POSITION": "Återställ position",
 		"SWITCH_TO_SET": "Byt till set",
 		"TOGGLE_FOR_CURRENT_SET": "Växla för nuvarande set"
 	},

@@ -387,6 +387,37 @@ impl OverlayWindowConfig {
         }
         self.dirty = true;
     }
+
+    /// Moves the overlay to its default spot relative to `anchor`, facing the
+    /// user and keeping its size. Only for overlays that are positioned
+    /// relative to the anchor.
+    pub fn place_at(&mut self, app: &mut AppState, anchor: &Affine3A) {
+        let Some(state) = self.active_state.as_mut() else {
+            return;
+        };
+
+        if !matches!(
+            state.positioning,
+            Positioning::Anchored | Positioning::Floating
+        ) {
+            return;
+        }
+
+        let cur_transform = state
+            .saved_transform
+            .unwrap_or(self.default_state.transform);
+        let scale = scalar_scale(&cur_transform);
+
+        state.transform = *anchor * self.default_state.transform;
+        realign(
+            &mut state.transform,
+            &app.input_state.hmd,
+            scale,
+            app.session.config.snap_angle_deg,
+        );
+        save_transform(state, app);
+        self.dirty = true;
+    }
 }
 
 pub fn realign(transform: &mut Affine3A, hmd: &Affine3A, scale: f32, snap_angle: f32) {

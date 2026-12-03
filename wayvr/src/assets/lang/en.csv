@@ -119,6 +119,7 @@ not currently visible",Button to remove mirrors. “Mirror” was previously tra
 WATCH.DASHBOARD,Dashboard,Button to toggle “${DEFINITIONS.DASHBOARD}”
 WATCH.EDIT_MODE,Edit Mode,Button to toggle “${DEFINITIONS.EDIT_MODE}”
 WATCH.LONG_PRESS_TO_DELETE_SET,Hold to delete,Tooltip for a button that deletes a set. “Set” was previously translated as “${DEFINITIONS.SET}”
+WATCH.RESET_POSITION,Reset position,Button that brings the overlays back in front of the user.
 WATCH.SWITCH_TO_SET,Switch to set,Tooltip for a button that switches to a different set. “Set” was previously translated as “${DEFINITIONS.SET}”
 WATCH.TOGGLE_FOR_CURRENT_SET,Toggle for current set,Tooltip for a button that toggles the visibility of the current window in the current workspace.
 NOTIFICATION.COUD_NOT_CONNECT_TO_VR_RUNTIME,"Could not connect to VR runtime.",A system notification which shows up on initialization failure.

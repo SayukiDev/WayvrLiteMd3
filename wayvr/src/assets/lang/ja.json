@@ -137,6 +137,7 @@
 		"DASHBOARD": "ダッシュボード",
 		"EDIT_MODE": "編集モード",
 		"LONG_PRESS_TO_DELETE_SET": "長押しで削除",
+		"RESET_POSITION": "位置をリセット",
 		"SWITCH_TO_SET": "セットを切り替える",
 		"TOGGLE_FOR_CURRENT_SET": "現在のセットを切り替え"
 	},
