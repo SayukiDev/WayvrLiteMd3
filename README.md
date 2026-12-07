@@ -1,52 +1,36 @@
-![WayVR splash screen header](https://github.com/wayvr-org/wayvr/blob/guide/wayvr-readme-header.webp?raw=true)
+# WayvrLiteMd3
 
-# WayVR (previously WlxOverlay-S)
+A lightweight SteamVR (OpenVR) overlay for Wayland and X11 desktops, with a Material Design 3 interface.
 
-A lightweight SteamVR (OpenVR) overlay for Wayland and X11 desktops.
+WayvrLiteMd3 is a fork of [WayVR](https://github.com/wayvr-org/wayvr) (previously WlxOverlay-S). It differs from upstream in two ways:
 
-This build is trimmed down to desktop screens, the keyboard and apps. It runs on SteamVR only; OpenXR, Monado and WiVRn are not supported.
+- It is trimmed down to desktop screens, the keyboard and apps. It runs on SteamVR only; OpenXR, Monado and WiVRn are not supported.
+- The overlay UI is rewritten with GPUI and follows Material Design 3.
 
-WayVR lets you access your desktop screens while in VR, and even launch apps directly in VR.
+It lets you access your desktop screens while in VR, and launch apps directly in VR, while having as little performance impact as possible on the game running alongside it.
 
-In comparison to similar overlays, WayVR aims to run alongside VR games and experiences while having as little performance impact as possible. The UI appearance and rendering techniques are kept as simple and efficient as possible, while still allowing a high degree of customizability.
+The binary, the config directory and the log file keep the upstream name, `wayvr`.
 
-## Join the Linux VR Community
-
-We are available on either **Discord** or **Matrix space**:
-
-[![LVRA Discord](https://img.shields.io/discord/1065291958328758352?style=for-the-badge/&logo=discord)](https://discord.gg/EHAYe3tTYa) [![LVRA Matrix](https://img.shields.io/matrix/linux-vr-adventures:matrix.org?logo=matrix&style=for-the-badge)](https://matrix.to/#/#linux-vr-adventures:matrix.org)
-
-Questions/issues specific to WayVR will be handled in the `wayvr` chat room. Feel free to ask anything.
+Please report problems with this fork in [its issue tracker](https://github.com/SayukiDev/WayvrLiteMd3/issues), not to the WayVR project.
 
 ## Setup
 
 ### Installation
 
-There are multiple ways to install WayVR:
+The WayVR AppImage, AUR and Nix packages install upstream WayVR, not this fork. Build this fork from source:
 
-1. AppImage: Download from [Releases](https://github.com/wayvr-org/wayvr/releases)
-1. AUR package: [wayvr](https://aur.archlinux.org/packages/wayvr) or [wayvr-git](https://aur.archlinux.org/packages/wayvr-git)
-1. Nix package: [wayvr](https://search.nixos.org/packages?channel=unstable&show=wayvr&query=wayvr) or [unstable package from nixpkgs-xr](https://github.com/nix-community/nixpkgs-xr)
-1. [Homebrew-XR](https://tangled.org/matrixfurry.com/homebrew-xr) package (for Bazzite, etc.): [wayvr](https://tangled.org/matrixfurry.com/homebrew-xr/#installing-applications)
-1. [Docs: Building from source](https://wayvr.org/docs/basics/building-from-source/).
+```
+git clone https://github.com/SayukiDev/WayvrLiteMd3.git
+cd WayvrLiteMd3
+cargo build --release
+```
+
+The binary is `target/release/wayvr`. For the system packages a build needs, start from the upstream [Docs: Building from source](https://wayvr.org/docs/basics/building-from-source/).
 
 ### General Setup
 
 1. Start SteamVR.
-1. Run the overlay
-
-### SteamVR (PC) via Steam Flatpak
-
-For users specifically running **SteamVR via Steam Flatpak**, follow these steps:
-
-1. Grab the latest AppImage from [Releases](https://github.com/wayvr-org/wayvr/releases).
-1. `WayVR-*.AppImage --appimage-extract`
-1. `chmod +x squashfs-root/AppRun`
-1. Move the newly created `squashfs-root` folder to a location accessible by the Steam Flatpak.
-1. `flatpak override com.valvesoftware.Steam --user --filesystem=xdg-run/pipewire-0/:rw`
-1. Restart Steam.
-1. Start SteamVR.
-1. `flatpak run --command='/path/to/squashfs-root/AppRun' com.valvesoftware.Steam`
+1. Run `wayvr`.
 
 ## First Start
 
@@ -157,10 +141,9 @@ Typing
 
 ## Customization
 
-See these relevant wiki pages:
+For the config options, check the upstream [Docs: Configuration](https://wayvr.org/docs/basics/configuration/). Options for features this fork removed have no effect.
 
-- For all available config options, check [Docs: Configuration](https://wayvr.org/docs/basics/configuration/)
-- Looking to customize look & feel, or add functionality? See [Docs: Customization](https://wayvr.org/docs/basics/customization/)
+The upstream [Docs: Customization](https://wayvr.org/docs/basics/customization/) describe the upstream UI, not the GPUI one used here.
 
 ## Troubleshooting
 
@@ -168,7 +151,7 @@ When an error is detected, we often print tips for fixing it into the log file.
 
 Logs will be at `/tmp/wayvr.log` for most distros.
 
-Check [here](https://wayvr.org/docs/various/troubleshooting/) for tips.
+Check the [upstream troubleshooting page](https://wayvr.org/docs/various/troubleshooting/) for tips.
 
 ## Known Issues
 
@@ -197,7 +180,7 @@ X11 users:
 SteamVR starts WayVR in the Steam runtime.
 
 The easiest fix is to start WayVR separately. It's possible to start WayVR before starting SteamVR by passing `--wait`:
-- `wayvr --wait` or `/path/to/WayVR.AppImage --wait`
+- `wayvr --wait`
 
 ### X11 limitations
 
