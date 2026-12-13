@@ -12,4 +12,3 @@ scripts/translator/node_modules
 /packaging/arch/src
 /packaging/arch/*.pkg.tar.*
 /dist
-/.cargo-home

@@ -1,24 +1,65 @@
 name: Make Release
 
+# Started by hand from the Actions tab. Builds the AppImages and the Arch
+# Linux package from the chosen branch, then tags that commit and publishes
+# them as a release. Nothing is built on push.
 on:
-  push:
-    tags:
-      - 'v**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to create for the release, e.g. v26.8.1'
+        required: true
+        type: string
+      draft:
+        description: 'Leave the release as a draft'
+        type: boolean
+        default: false
 
 env:
-  APPDIR: WayVR.AppDir
+  TAG: ${{ inputs.tag }}
   CARGO_TERM_COLOR: always
-  SCCACHE_GHA_ENABLED: "true"
-  RUSTC_WRAPPER: "sccache"
-  
+
 jobs:
-  make_release:
+  check_tag:
     runs-on: ubuntu-24.04
+    steps:
+      - name: Check the tag
+        run: |
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "::error::tag must look like v1.2.3, got '$TAG'"; exit 1 ;;
+          esac
+          if git ls-remote --exit-code --tags \
+              "https://github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG" > /dev/null; then
+            echo "::error::tag $TAG already exists"
+            exit 1
+          fi
+
+  # build.rs reads this job's name to mark the build as an AppImage.
+  build_appimage:
+    needs: check_tag
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      APPDIR: WayVR.AppDir
+      VERSION: ${{ inputs.tag }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
     defaults:
       run:
         working-directory: ./wayvr
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+      # The tag is pushed only when the release is published. The build reads
+      # its version from `git describe`, so it needs the tag locally.
+      - name: Tag the checkout
+        run: git tag "$TAG"
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Prepare Environment
@@ -33,58 +74,69 @@ jobs:
       - name: Package AppImage
         run: |
           ../.github/workflows/scripts/appimage_package.sh
-      - name: Make tarball
-        run: |
-          cargo vendor > vendor-config.toml
-          mv vendor-config.toml vendor
-          tar --xz -cf vendor.tar.xz vendor
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_KEY }}
-        with:
-          tag_name: ${{ github.ref_name }}
-          release_name: WayVR ${{ github.ref_name }}
-          draft: true
-          prerelease: false
-
-      - name: Upload ELF
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_KEY }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./target/release/wayvr-lite-md3
-          asset_name: wayvr-lite-md3
-          asset_content_type: application/octet-stream
-
       - name: Upload AppImage
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_KEY }}
+        uses: actions/upload-artifact@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./wayvr/WayVR-x86_64.AppImage
-          asset_name: WayVR-${{ github.ref_name }}-x86_64.AppImage
-          asset_content_type: application/octet-stream
+          name: appimage-${{ matrix.arch }}
+          path: |
+            ./wayvr/WayVR-${{ inputs.tag }}-${{ matrix.arch }}.AppImage
+            ./wayvr/WayVR-${{ inputs.tag }}-${{ matrix.arch }}.AppImage.zsync
+          if-no-files-found: error
 
-      - name: Upload AppImage zsync
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_KEY }}
+  build_arch:
+    needs: check_tag
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      # git has to be there before the checkout: without it the checkout is a
+      # tarball, and the PKGBUILD reads its version from `git describe`.
+      - name: Install git
+        run: pacman -Syu --noconfirm git
+      - uses: actions/checkout@v4
+      - name: Create build user
+        run: |
+          # makepkg refuses to run as root.
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+      - name: Build package
+        working-directory: ./packaging/arch
+        run: |
+          # See "Tag the checkout" above.
+          sudo -u builder git tag "$TAG"
+          sudo -u builder --preserve-env=CARGO_TERM_COLOR \
+            PKGDEST="$GITHUB_WORKSPACE/dist" \
+            makepkg --syncdeps --noconfirm
+      - name: Upload package
+        uses: actions/upload-artifact@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./wayvr/WayVR-x86_64.AppImage.zsync
-          asset_name: WayVR-${{ github.ref_name }}-x86_64.AppImage.zsync
-          asset_content_type: application/octet-stream
+          name: arch-x86_64
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
 
-      - name: Upload vendor tarball
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_KEY }}
+  make_release:
+    needs: [build_appimage, build_arch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./wayvr/vendor.tar.xz
-          asset_name: vendor.tar.xz
-          asset_content_type: application/x-gtar
+          path: assets
+          merge-multiple: true
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          ls -l assets
+          draft=""
+          if [ "$DRAFT" = "true" ]; then
+            draft="--draft"
+          fi
+          gh release create "$TAG" assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "WayvrLiteMd3 $TAG" \
+            --generate-notes \
+            $draft

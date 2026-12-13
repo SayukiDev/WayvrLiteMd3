@@ -17,7 +17,7 @@ Please report problems with this fork in [its issue tracker](https://github.com/
 
 ### Installation
 
-The WayVR AppImage, AUR and Nix packages install upstream WayVR, not this fork. Build this fork from source:
+The WayVR AppImage, AUR and Nix packages install upstream WayVR, not this fork. Take the AppImage or the Arch Linux package from this fork's [releases](https://github.com/SayukiDev/WayvrLiteMd3/releases), or build from source:
 
 ```
 git clone https://github.com/SayukiDev/WayvrLiteMd3.git
@@ -34,7 +34,7 @@ cd packaging/arch
 makepkg -si
 ```
 
-The package is `wayvr-lite-md3-git`. It can be installed next to the upstream `wayvr` packages. The Build Arch Package workflow builds the same package for every push to `main`.
+The package is `wayvr-lite-md3-git`. It can be installed next to the upstream `wayvr` packages. The releases carry this package prebuilt.
 
 ### General Setup
 
