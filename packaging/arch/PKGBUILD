@@ -31,10 +31,15 @@ depends=(
   vulkan-icd-loader
   wayland
 )
+# dav1d, fontconfig and freetype2 are looked up by build scripts, but the
+# linker drops them: the binary ends up using none of their symbols.
 makedepends=(
   cargo
   clang
   cmake
+  dav1d
+  fontconfig
+  freetype2
   git
   shaderc
 )
