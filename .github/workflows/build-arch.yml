@@ -1,0 +1,56 @@
+name: Build Arch Package
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'main'
+      - 'staging'
+      - 'test-*'
+
+env:
+  CARGO_TERM_COLOR: always
+  # Kept inside the workspace so that the cache step can reach them.
+  CARGO_HOME: ${{ github.workspace }}/.cargo-home
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  build_arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      # git has to be there before the checkout: without it the checkout is a
+      # tarball, and the PKGBUILD reads its version from `git describe`.
+      - name: Install git
+        run: pacman -Syu --noconfirm git
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cargo-home/registry
+            .cargo-home/git
+            target
+          key: arch-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            arch-cargo-
+      - name: Create build user
+        run: |
+          # makepkg refuses to run as root.
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+      - name: Build package
+        working-directory: ./packaging/arch
+        run: |
+          sudo -u builder --preserve-env=CARGO_HOME,CARGO_TARGET_DIR,CARGO_TERM_COLOR \
+            PKGDEST="$GITHUB_WORKSPACE/dist" \
+            makepkg --syncdeps --noconfirm
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayvr-lite-md3-git-${{ github.ref_name }}-x86_64
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
