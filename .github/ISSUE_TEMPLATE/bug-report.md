@@ -39,7 +39,7 @@ AppImage:
   RUST_BACKTRACE=full RUST_LOG=debug /path/to/WayVR.AppImage
 
 System or AUR package:
-  RUST_BACKTRACE=full RUST_LOG=debug wayvr
+  RUST_BACKTRACE=full RUST_LOG=debug wayvr-lite-md3
 
 Reproduce the issue once more, while WayVR is running from the terminal.
 

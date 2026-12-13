@@ -55,8 +55,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_KEY }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./target/release/wayvr
-          asset_name: wayvr
+          asset_path: ./target/release/wayvr-lite-md3
+          asset_name: wayvr-lite-md3
           asset_content_type: application/octet-stream
 
       - name: Upload AppImage

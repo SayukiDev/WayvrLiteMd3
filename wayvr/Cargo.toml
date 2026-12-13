@@ -17,6 +17,12 @@ categories = ["games"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+# The crate keeps the upstream name; only the binary is named after the fork,
+# so that it can be installed next to upstream WayVR.
+[[bin]]
+name = "wayvr-lite-md3"
+path = "src/main.rs"
+
 [features]
 default = ["wayland", "x11"]
 pipewire = ["wlx-capture/pipewire"]

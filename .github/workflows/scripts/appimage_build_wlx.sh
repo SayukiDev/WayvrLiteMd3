@@ -2,5 +2,5 @@
 set -eu
 
 cargo build --release
-chmod +x ../target/release/wayvr
-cp ../target/release/wayvr "${APPDIR}/usr/bin"
+chmod +x ../target/release/wayvr-lite-md3
+cp ../target/release/wayvr-lite-md3 "${APPDIR}/usr/bin"

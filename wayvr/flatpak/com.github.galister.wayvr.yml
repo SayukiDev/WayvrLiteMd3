@@ -5,7 +5,7 @@ sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
   - org.freedesktop.Sdk.Extension.llvm19
-command: wayvr
+command: wayvr-lite-md3
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm19/bin
@@ -42,7 +42,7 @@ modules:
     build-commands:
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
       - cargo --offline build --release --verbose
-      - install -Dm755 ../target/release/wayvr -t /app/bin/
+      - install -Dm755 ../target/release/wayvr-lite-md3 -t /app/bin/
     sources:
       - type: dir
         path: ..

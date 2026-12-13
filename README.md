@@ -9,7 +9,7 @@ WayvrLiteMd3 is a fork of [WayVR](https://github.com/wayvr-org/wayvr) (previousl
 
 It lets you access your desktop screens while in VR, and launch apps directly in VR, while having as little performance impact as possible on the game running alongside it.
 
-The binary, the config directory and the log file keep the upstream name, `wayvr`.
+The binary is `wayvr-lite-md3`. The config directory and the log file keep the upstream name, `wayvr`.
 
 Please report problems with this fork in [its issue tracker](https://github.com/SayukiDev/WayvrLiteMd3/issues), not to the WayVR project.
 
@@ -25,12 +25,12 @@ cd WayvrLiteMd3
 cargo build --release
 ```
 
-The binary is `target/release/wayvr`. For the system packages a build needs, start from the upstream [Docs: Building from source](https://wayvr.org/docs/basics/building-from-source/).
+The binary is `target/release/wayvr-lite-md3`. For the system packages a build needs, start from the upstream [Docs: Building from source](https://wayvr.org/docs/basics/building-from-source/).
 
 ### General Setup
 
 1. Start SteamVR.
-1. Run `wayvr`.
+1. Run `wayvr-lite-md3`.
 
 ## First Start
 
@@ -180,7 +180,7 @@ X11 users:
 SteamVR starts WayVR in the Steam runtime.
 
 The easiest fix is to start WayVR separately. It's possible to start WayVR before starting SteamVR by passing `--wait`:
-- `wayvr --wait`
+- `wayvr-lite-md3 --wait`
 
 ### X11 limitations
 
