@@ -27,6 +27,15 @@ cargo build --release
 
 The binary is `target/release/wayvr-lite-md3`. For the system packages a build needs, start from the upstream [Docs: Building from source](https://wayvr.org/docs/basics/building-from-source/).
 
+On Arch Linux, build and install a package from the checkout instead:
+
+```
+cd packaging/arch
+makepkg -si
+```
+
+The package is `wayvr-lite-md3-git`. It can be installed next to the upstream `wayvr` packages. The Build Arch Package workflow builds the same package for every push to `main`.
+
 ### General Setup
 
 1. Start SteamVR.

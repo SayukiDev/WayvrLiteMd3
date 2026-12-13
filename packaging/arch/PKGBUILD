@@ -1,0 +1,78 @@
+# Maintainer: SayukiDev
+#
+# Builds the checkout this file sits in, not a fresh clone:
+#
+#   cd packaging/arch && makepkg -si
+#
+# makepkg rewrites pkgver below from `git describe` on every build.
+
+pkgname=wayvr-lite-md3-git
+pkgver=26.8.0.r229.gca0cb66
+pkgrel=1
+pkgdesc="Lightweight SteamVR (OpenVR) overlay for Wayland and X11 desktops, with a Material Design 3 interface"
+arch=(x86_64 aarch64)
+url="https://github.com/SayukiDev/WayvrLiteMd3"
+license=(GPL-3.0-only)
+depends=(
+  alsa-lib
+  dbus
+  gcc-libs
+  glibc
+  libinput
+  libpipewire
+  libx11
+  libxcb
+  libxext
+  libxkbcommon
+  libxkbcommon-x11
+  libxrandr
+  openvr
+  systemd-libs
+  vulkan-icd-loader
+  wayland
+)
+makedepends=(
+  cargo
+  clang
+  cmake
+  git
+  shaderc
+)
+optdepends=(
+  'xwayland-satellite: run X11 apps in VR'
+)
+# lto: -flto in CFLAGS breaks the C code some crates build.
+# debug: the release profile strips the binary, so a -debug package would be empty.
+options=(!lto !debug)
+
+_bin=wayvr-lite-md3
+_repo="$(git -C "$startdir" rev-parse --show-toplevel)"
+
+pkgver() {
+  cd "$_repo"
+  git describe --long --tags --abbrev=7 --match 'v*' |
+    sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  cd "$_repo"
+  cargo fetch --locked
+}
+
+build() {
+  cd "$_repo"
+  cargo build --frozen --release -p wayvr
+}
+
+package() {
+  cd "$_repo"
+  local target_dir="${CARGO_TARGET_DIR:-target}"
+  install -Dm755 "$target_dir/release/$_bin" "$pkgdir/usr/bin/$_bin"
+
+  # Installed under the fork's name, so that no file is shared with upstream WayVR.
+  install -Dm644 wayvr/wayvr.desktop "$pkgdir/usr/share/applications/$_bin.desktop"
+  sed -i "s/^Icon=.*/Icon=$_bin/;s/^Name=.*/Name=WayVR Lite MD3/" \
+    "$pkgdir/usr/share/applications/$_bin.desktop"
+  install -Dm644 wayvr/wayvr.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/$_bin.png"
+  install -Dm644 wayvr/wayvr.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_bin.svg"
+}
